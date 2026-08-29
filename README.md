@@ -2,6 +2,8 @@
 
 A third-person Soulslike combat and exploration project built in Unreal Engine. This is a personal practice and passion project created to explore, learn, and hone core game development skills — including combat mechanics, character animation, state machines, level design, and performance optimization in Unreal Engine.
 
+[![Download Demo](https://img.shields.io/badge/Download-Playable%20Windows%20Demo%20(v1.0.0)-blue?style=for-the-badge&logo=windows)](https://github.com/Peterisdev/Soulslike/releases/latest)
+
 ---
 
 ## 🎮 Features
