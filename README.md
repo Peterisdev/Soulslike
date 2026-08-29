@@ -40,15 +40,25 @@ A third-person Soulslike combat and exploration project built in Unreal Engine. 
 
 ## 🕹️ Controls (Default)
 
+### 🏃 Ground & Combat
 | Action | Keyboard / Mouse | Gamepad |
 | :--- | :--- | :--- |
 | **Move** | `W` / `A` / `S` / `D` | Left Stick |
-| **Look** | Mouse | Right Stick |
+| **Look / Aim** | Mouse | Right Stick |
+| **Jump** | `Space` (press once) | `A` / `Cross` |
 | **Light Attack** | Left Mouse Button | Right Bumper (`RB` / `R1`) |
-| **Heavy Attack** | Shift + LMB / Right Mouse | Right Trigger (`RT` / `R2`) |
-| **Dodge / Roll** | Space / `L-Alt` | `B` / `Circle` |
+| **Heavy Attack** | Right Mouse Button | Right Trigger (`RT` / `R2`) |
+| **Dodge / Roll** | `L-Alt` | `B` / `Circle` |
 | **Lock-on Target** | Middle Mouse Click / `Tab` | Right Stick Click (`R3`) |
 | **Interact** | `E` | `X` / `Square` |
+
+### 🦅 Flight Mode (Superhero Flight)
+| Action | Keyboard / Mouse | Description |
+| :--- | :--- | :--- |
+| **Enter Flight Mode** | `Space` (in mid-air) | Press Space once to jump, then press **Space again in mid-air** to switch into flight mode. |
+| **Hover / Movement** | `W` / `A` / `S` / `D` | Move and hover freely through the air in all directions. |
+| **Supersonic Flight** | `Left Shift` | Hold Shift for high-speed supersonic flight acceleration. |
+| **Steer / Pitch / Yaw** | Mouse Direction | Look and steer your flight trajectory smoothly with mouse movement. |
 
 ---
 
