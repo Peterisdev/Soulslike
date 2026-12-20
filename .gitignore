@@ -33,3 +33,7 @@ CrashReportClient/
 # OS generated files
 .DS_Store
 Thumbs.db
+
+# Unused duplicate/demo content (kept locally, not pushed)
+Content/Characters/Mannequins/
+Content/SuperheroFlight/Maps/
