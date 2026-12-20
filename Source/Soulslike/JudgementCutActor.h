@@ -9,8 +9,6 @@ class UStaticMeshComponent;
 class UMaterialInterface;
 class UMaterialInstanceDynamic;
 class UPostProcessComponent;
-class UPoseableMeshComponent;
-class USkeletalMeshComponent;
 
 /**
  * Vergil-style "Judgement Cut" (Devil May Cry).
@@ -69,12 +67,9 @@ private:
 	void UpdatePostProcess(float Real);
 	void Finish();
 
-	/** Caster freeze + raised-arm cast pose (before the world freezes). */
+	/** Caster freeze (before the world freezes). */
 	void FreezeCaster();
 	void ThawCaster();
-	void SetupCastPose();
-	void UpdateCastPose(float Alpha);
-	void TeardownCastPose();
 	void StartCast();
 
 	UPROPERTY() TObjectPtr<UStaticMesh> CubeMesh;
@@ -102,13 +97,11 @@ private:
 	bool bCasterFrozen = false;
 	TEnumAsByte<EMovementMode> SavedMoveMode = MOVE_Walking;
 	uint8 SavedCustomMode = 0;
-	UPROPERTY() TObjectPtr<UPoseableMeshComponent> CastPose;
-	UPROPERTY() TObjectPtr<USkeletalMeshComponent> CasterMesh;
 	bool bInputDisabled = false;
 	TWeakObjectPtr<APlayerController> CasterPC;
 
 	// Tunables (real seconds)
-	/** Delay between pressing the button and the cast: arm raise. Keep within 0.5 - 1.0 s. */
+	/** Delay between pressing the button and the cast, caster held still. Keep within 0.5 - 1.0 s. */
 	static constexpr float RaiseDuration = 0.8f;
 	static constexpr float DrawDuration = 0.50f;
 	static constexpr float SlashDuration = 0.95f;
