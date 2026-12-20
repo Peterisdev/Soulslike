@@ -23,6 +23,9 @@ namespace JC
 	static const FLinearColor Cyan(0.45f, 0.85f, 1.00f, 1.f);
 	static const FLinearColor White(1.f, 1.f, 1.f, 1.f);
 
+	/** Multiplier on the whole effect radius (cage, circle, targeting, damage). 1 = original size. */
+	static constexpr float AreaScale = 2.f;
+
 	static float EaseOut(float X) { X = FMath::Clamp(X, 0.f, 1.f); return 1.f - FMath::Cube(1.f - X); }
 	static float EaseIn(float X) { X = FMath::Clamp(X, 0.f, 1.f); return X * X * X; }
 }
@@ -167,7 +170,7 @@ void AJudgementCutActor::BuildScene()
 	const FVector CasterLoc = Caster->GetActorLocation();
 
 	TArray<APawn*> Nearby;
-	GatherTargets(CasterLoc, 2400.f, Nearby);
+	GatherTargets(CasterLoc, 3000.f, Nearby);
 	APawn* Seed = nullptr;
 	float Best = TNumericLimits<float>::Max();
 	for (APawn* P : Nearby)
@@ -181,18 +184,18 @@ void AJudgementCutActor::BuildScene()
 	if (Seed)
 	{
 		TArray<APawn*> Cluster;
-		GatherTargets(Seed->GetActorLocation(), 700.f, Cluster);
+		GatherTargets(Seed->GetActorLocation(), 700.f * AreaScale, Cluster);
 		FVector Sum = FVector::ZeroVector;
 		for (APawn* P : Cluster) { Sum += P->GetActorLocation(); }
 		Center = Sum / FMath::Max(1, Cluster.Num());
 		float MaxD = 0.f;
 		for (APawn* P : Cluster) { MaxD = FMath::Max(MaxD, FVector::Dist(P->GetActorLocation(), Center)); }
-		Radius = FMath::Clamp(MaxD + 220.f, 380.f, 800.f);
+		Radius = FMath::Clamp(MaxD + 220.f * AreaScale, 380.f * AreaScale, 800.f * AreaScale);
 	}
 	else
 	{
-		Center = CasterLoc + Forward * 650.f;
-		Radius = 380.f;
+		Center = CasterLoc + Forward * 650.f * AreaScale;
+		Radius = 380.f * AreaScale;
 	}
 	CageHalf = Radius * 0.85f;
 
