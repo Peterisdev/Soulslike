@@ -204,26 +204,6 @@ void AJudgementCutActor::BuildScene()
 	GroundZ = GetWorld()->LineTraceSingleByChannel(Hit, Center + FVector(0, 0, 300), Center - FVector(0, 0, 2000), ECC_WorldStatic, Params)
 		? Hit.ImpactPoint.Z : Center.Z - 90.f;
 
-	// --- Magic circle on the ground ---
-	{
-		FPiece& Disc = AddPiece(EKind::Disc, CylinderMesh, 0.10f, Blue);
-		Disc.A = FVector(Center.X, Center.Y, GroundZ + 2.f);
-		Disc.Size = FVector(Radius * 2.6f);
-	}
-	for (int32 Ring = 0; Ring < 2; ++Ring)
-	{
-		const int32 Segs = 32;
-		const float R = Radius * (Ring == 0 ? 1.30f : 0.95f);
-		for (int32 i = 0; i < Segs; ++i)
-		{
-			const float A0 = 2.f * PI * i / Segs;
-			const float A1 = 2.f * PI * (i + 1) / Segs;
-			const FVector P0(Center.X + FMath::Cos(A0) * R, Center.Y + FMath::Sin(A0) * R, GroundZ + 3.f);
-			const FVector P1(Center.X + FMath::Cos(A1) * R, Center.Y + FMath::Sin(A1) * R, GroundZ + 3.f);
-			AddBeam(EKind::Edge, P0, P1, 2.2f, 0.12f + 0.2f * Ring, Cyan);
-		}
-	}
-
 	// --- Spectral swords: a spherical ring that closes in ---
 	const int32 NumSwords = 12;
 	for (int32 i = 0; i < NumSwords; ++i)
