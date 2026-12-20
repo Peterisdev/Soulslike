@@ -8,7 +8,10 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "Components/PoseableMeshComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "GameFramework/Character.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/DamageType.h"
 #include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
@@ -143,20 +146,143 @@ void AJudgementCutActor::Begin(APawn* InCaster)
 		return;
 	}
 
+	// Stage 1: the caster stops dead and raises the right arm for RaiseDuration seconds.
+	// World time is still normal here; the cast proper (StartCast) begins at Time == 0.
+	FreezeCaster();
+	SetInputLocked(true);
+	SetupCastPose();
+
+	Time = -RaiseDuration;
+	Phase = EPhase::Raise;
+	SetActorTickEnabled(true);
+	UE_LOG(LogTemp, Log, TEXT("JudgementCut: raise"));
+}
+
+void AJudgementCutActor::StartCast()
+{
 	BuildScene();
 
 	// Freeze the world; the caster keeps moving at normal speed.
 	SavedGlobalDilation = UGameplayStatics::GetGlobalTimeDilation(this);
 	SavedCasterDilation = Caster->CustomTimeDilation;
+	bDilationApplied = true;
 	UGameplayStatics::SetGlobalTimeDilation(this, SlowDilation);
 	Caster->CustomTimeDilation = 1.f / SlowDilation;
-	SetInputLocked(true);
 
 	Phase = EPhase::Draw;
-	SetActorTickEnabled(true);
 	UE_LOG(LogTemp, Log, TEXT("JudgementCut: begin, %d pieces, radius %.0f"), Pieces.Num(), Radius);
 }
 
+void AJudgementCutActor::FreezeCaster()
+{
+	if (ACharacter* Ch = Cast<ACharacter>(Caster))
+	{
+		if (UCharacterMovementComponent* Move = Ch->GetCharacterMovement())
+		{
+			SavedMoveMode = Move->MovementMode;
+			SavedCustomMode = Move->CustomMovementMode;
+			Move->StopMovementImmediately();
+			Move->DisableMovement(); // also kills flight / supersonic momentum
+			bCasterFrozen = true;
+		}
+	}
+}
+
+void AJudgementCutActor::ThawCaster()
+{
+	TeardownCastPose();
+	if (bCasterFrozen)
+	{
+		bCasterFrozen = false;
+		if (const ACharacter* Ch = Cast<ACharacter>(Caster))
+		{
+			if (UCharacterMovementComponent* Move = Ch->GetCharacterMovement())
+			{
+				Move->StopMovementImmediately();
+				Move->SetMovementMode(SavedMoveMode, SavedCustomMode);
+			}
+		}
+	}
+}
+
+void AJudgementCutActor::SetupCastPose()
+{
+	const ACharacter* Ch = Cast<ACharacter>(Caster);
+	USkeletalMeshComponent* Mesh = Ch ? Ch->GetMesh() : nullptr;
+	if (!Mesh || !Mesh->GetSkinnedAsset())
+	{
+		return;
+	}
+	CasterMesh = Mesh;
+
+	// The character's own AnimBP can't be edited from code, so a poseable copy of the live
+	// pose is shown instead, with the right arm overridden. The real mesh is only hidden.
+	CastPose = NewObject<UPoseableMeshComponent>(this);
+	CastPose->SetSkinnedAssetAndUpdate(Mesh->GetSkinnedAsset());
+	CastPose->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	CastPose->SetupAttachment(Mesh->GetAttachParent());
+	CastPose->RegisterComponent();
+	CastPose->SetRelativeTransform(Mesh->GetRelativeTransform());
+	for (int32 i = 0; i < Mesh->GetNumMaterials(); ++i)
+	{
+		CastPose->SetMaterial(i, Mesh->GetMaterial(i));
+	}
+	Mesh->SetVisibility(false, /*bPropagateToChildren=*/false);
+	UpdateCastPose(0.f);
+}
+
+void AJudgementCutActor::UpdateCastPose(float Alpha)
+{
+	if (!CastPose || !CasterMesh)
+	{
+		return;
+	}
+	// Follow the live animation, then override the right arm.
+	CastPose->CopyPoseFromSkeletalComponent(CasterMesh);
+	if (Alpha <= 0.f)
+	{
+		return;
+	}
+
+	const FName Upper(TEXT("upperarm_r")), Lower(TEXT("lowerarm_r")), Hand(TEXT("hand_r"));
+	const FVector Up = FVector::UpVector;
+	const FVector Right = Caster->GetActorRightVector();
+	const FVector Fwd = Caster->GetActorForwardVector();
+	constexpr EBoneSpaces::Type WS = EBoneSpaces::WorldSpace;
+
+	// Upper arm: swing from its animated direction to pointing up (slightly outward).
+	{
+		const FTransform U = CastPose->GetBoneTransformByName(Upper, WS);
+		const FTransform L = CastPose->GetBoneTransformByName(Lower, WS);
+		const FVector Cur = (L.GetLocation() - U.GetLocation()).GetSafeNormal();
+		const FVector Target = (Up + Right * 0.30f + Fwd * 0.10f).GetSafeNormal();
+		const FQuat Delta = FQuat::Slerp(FQuat::Identity, FQuat::FindBetweenNormals(Cur, Target), Alpha);
+		CastPose->SetBoneRotationByName(Upper, (Delta * U.GetRotation()).Rotator(), WS);
+	}
+	// Forearm: straighten up (read again, the parent has moved).
+	{
+		const FTransform L = CastPose->GetBoneTransformByName(Lower, WS);
+		const FTransform H = CastPose->GetBoneTransformByName(Hand, WS);
+		const FVector Cur = (H.GetLocation() - L.GetLocation()).GetSafeNormal();
+		const FVector Target = (Up + Right * 0.12f).GetSafeNormal();
+		const FQuat Delta = FQuat::Slerp(FQuat::Identity, FQuat::FindBetweenNormals(Cur, Target), Alpha);
+		CastPose->SetBoneRotationByName(Lower, (Delta * L.GetRotation()).Rotator(), WS);
+	}
+}
+
+void AJudgementCutActor::TeardownCastPose()
+{
+	if (CastPose)
+	{
+		CastPose->DestroyComponent();
+		CastPose = nullptr;
+	}
+	if (CasterMesh)
+	{
+		CasterMesh->SetVisibility(true, false);
+		CasterMesh = nullptr;
+	}
+}
 void AJudgementCutActor::BuildScene()
 {
 	using namespace JC;
@@ -262,6 +388,7 @@ void AJudgementCutActor::StartShatter()
 	// Time resumes.
 	RestoreWorld();
 	SetInputLocked(false);
+	ThawCaster();
 
 	// Shockwave
 	{
@@ -311,11 +438,11 @@ void AJudgementCutActor::ApplyDamagePulse()
 
 void AJudgementCutActor::RestoreWorld()
 {
-	if (bRestored)
+	if (!bDilationApplied)
 	{
 		return;
 	}
-	bRestored = true;
+	bDilationApplied = false;
 	if (UWorld* World = GetWorld())
 	{
 		if (!World->bIsTearingDown)
@@ -470,6 +597,16 @@ void AJudgementCutActor::Tick(float DeltaSeconds)
 	const float Real = FMath::Min(static_cast<float>(FApp::GetDeltaTime()), 0.1f);
 	Time += Real;
 
+	if (Phase == EPhase::Raise)
+	{
+		UpdateCastPose(JC::EaseOut((Time + RaiseDuration) / 0.45f));
+		if (Time >= 0.f) { StartCast(); }
+	}
+	else if (CastPose)
+	{
+		UpdateCastPose(1.f);
+	}
+
 	if (Phase == EPhase::Draw && Time >= DrawDuration) { Phase = EPhase::Slash; }
 	if (Phase == EPhase::Slash && Time >= DrawDuration + SlashDuration) { Phase = EPhase::Hold; }
 	if (Phase == EPhase::Hold && Time >= DrawDuration + SlashDuration + HoldDuration) { StartShatter(); }
@@ -503,6 +640,7 @@ void AJudgementCutActor::Finish()
 	UE_LOG(LogTemp, Log, TEXT("JudgementCut: finished"));
 	RestoreWorld();
 	SetInputLocked(false);
+	ThawCaster();
 	Destroy();
 }
 
@@ -511,5 +649,6 @@ void AJudgementCutActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	// Never leave the world frozen if we are removed mid-sequence.
 	RestoreWorld();
 	SetInputLocked(false);
+	ThawCaster();
 	Super::EndPlay(EndPlayReason);
 }

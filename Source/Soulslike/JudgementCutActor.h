@@ -9,6 +9,8 @@ class UStaticMeshComponent;
 class UMaterialInterface;
 class UMaterialInstanceDynamic;
 class UPostProcessComponent;
+class UPoseableMeshComponent;
+class USkeletalMeshComponent;
 
 /**
  * Vergil-style "Judgement Cut" (Devil May Cry).
@@ -51,7 +53,7 @@ private:
 		bool bActive = false;
 	};
 
-	enum class EPhase : uint8 { Idle, Draw, Slash, Hold, Shatter, Done };
+	enum class EPhase : uint8 { Idle, Raise, Draw, Slash, Hold, Shatter, Done };
 
 	FPiece& AddPiece(EKind Kind, UStaticMesh* Mesh, float Birth, const FLinearColor& Color);
 	void AddBeam(EKind Kind, const FVector& Start, const FVector& End, float Thickness, float Birth, const FLinearColor& Color);
@@ -66,6 +68,14 @@ private:
 	void UpdatePiece(FPiece& P, float Real);
 	void UpdatePostProcess(float Real);
 	void Finish();
+
+	/** Caster freeze + raised-arm cast pose (before the world freezes). */
+	void FreezeCaster();
+	void ThawCaster();
+	void SetupCastPose();
+	void UpdateCastPose(float Alpha);
+	void TeardownCastPose();
+	void StartCast();
 
 	UPROPERTY() TObjectPtr<UStaticMesh> CubeMesh;
 	UPROPERTY() TObjectPtr<UStaticMesh> ConeMesh;
@@ -88,11 +98,18 @@ private:
 	float NextPulseTime = 0.f;
 	float SavedGlobalDilation = 1.f;
 	float SavedCasterDilation = 1.f;
-	bool bRestored = false;
+	bool bDilationApplied = false;
+	bool bCasterFrozen = false;
+	TEnumAsByte<EMovementMode> SavedMoveMode = MOVE_Walking;
+	uint8 SavedCustomMode = 0;
+	UPROPERTY() TObjectPtr<UPoseableMeshComponent> CastPose;
+	UPROPERTY() TObjectPtr<USkeletalMeshComponent> CasterMesh;
 	bool bInputDisabled = false;
 	TWeakObjectPtr<APlayerController> CasterPC;
 
 	// Tunables (real seconds)
+	/** Delay between pressing the button and the cast: arm raise. Keep within 0.5 - 1.0 s. */
+	static constexpr float RaiseDuration = 0.8f;
 	static constexpr float DrawDuration = 0.50f;
 	static constexpr float SlashDuration = 0.95f;
 	static constexpr float HoldDuration = 0.65f;
