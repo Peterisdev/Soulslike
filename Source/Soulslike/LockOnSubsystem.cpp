@@ -328,11 +328,16 @@ void ULockOnSubsystem::Tick(float DeltaTime)
 	if (HasLineOfSight(CamLoc, Locked)) { LostSightTime = 0.f; }
 	else if ((LostSightTime += Real) > LoseSightSeconds) { ClearTarget(); return; }
 
-	// Camera: keep the target framed.
+	// Camera: swing sideways to keep the target in front of you, smoothly. Pitch is never touched,
+	// so looking up or down stays entirely in the player's hands.
 	const FVector Aim = GetAimPoint(Locked);
 	const FRotator Want = (Aim - (Player->GetActorLocation() + FVector(0, 0, 60.f))).Rotation();
-	FRotator Desired(FMath::Clamp(Want.Pitch - 8.f, -45.f, 25.f), Want.Yaw, 0.f);
-	PC->SetControlRotation(FMath::RInterpTo(PC->GetControlRotation(), Desired, Real, 10.f));
+	const FRotator CurRot = PC->GetControlRotation();
+	const float YawDelta = FRotator::NormalizeAxis(Want.Yaw - CurRot.Yaw);
+	const float Smoothing = 1.f - FMath::Exp(-3.5f * Real);                        // exponential ease, no snapping
+	const float MaxStep = 200.f * Real;                                            // and never faster than 200 deg/s
+	const float YawStep = FMath::Clamp(YawDelta * Smoothing, -MaxStep, MaxStep);
+	PC->SetControlRotation(FRotator(CurRot.Pitch, CurRot.Yaw + YawStep, CurRot.Roll));
 
 	// Body: face the target while standing still or punching; free movement keeps the Blueprint's own turning.
 	const ACharacter* Ch = Cast<ACharacter>(Player);

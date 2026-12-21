@@ -3,6 +3,8 @@
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
 #include "BlackFlashActor.h"
+#include "MartialArtsSubsystem.h"
+#include "SoulslikeUtil.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "CollisionQueryParams.h"
 #include "EngineUtils.h"
@@ -115,12 +117,19 @@ void UBlackFlashSubsystem::DetectPunches(float DeltaTime)
 	USkeletalMeshComponent* Mesh = Player ? Player->GetMesh() : nullptr;
 	UAnimInstance* Anim = Mesh ? Mesh->GetAnimInstance() : nullptr;
 	const UAnimMontage* Montage = Anim ? Anim->GetCurrentActiveMontage() : nullptr;
-	if (!Montage || !Montage->GetName().Contains(TEXT("Attack")) || DeltaTime <= KINDA_SMALL_NUMBER)
+	// Either one of the Blueprint's attack montages, or one of the extra martial-art strikes.
+	const UMartialArtsSubsystem* Martial = GetWorld()->GetSubsystem<UMartialArtsSubsystem>();
+	const float MartialMultiplier = Martial ? Martial->GetDamageMultiplier(Montage) : 0.f;
+	const bool bBlueprintAttack = Montage && Montage->GetName().Contains(TEXT("Attack"));
+	if (!Montage || (!bBlueprintAttack && MartialMultiplier <= 0.f) || DeltaTime <= KINDA_SMALL_NUMBER)
 	{
 		bHavePrevHands = false;
 		return;
 	}
-	const float Damage = Montage->GetName().Contains(TEXT("Charged")) ? 60.f : 25.f;
+	// Damage scales with the character's own Melee Damage so it fits the Blueprint's health values.
+	const float BaseDamage = SoulslikeUtil::GetPlayerMeleeDamage(Player);
+	const float Damage = bBlueprintAttack ? BaseDamage * (Montage->GetName().Contains(TEXT("Charged")) ? 2.f : 1.f)
+	                                      : BaseDamage * MartialMultiplier;
 
 	static const FName HandBones[2] = { FName(TEXT("hand_r")), FName(TEXT("hand_l")) };
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(PunchSweep), false, Player);
