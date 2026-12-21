@@ -1,0 +1,73 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Actor.h"
+#include "BlackFlashActor.generated.h"
+
+class UStaticMesh;
+class UStaticMeshComponent;
+class UMaterialInterface;
+class UMaterialInstanceDynamic;
+class UPostProcessComponent;
+
+/**
+ * Yuji Itadori's Black Flash (Jujutsu Kaisen): a distortion of space on impact,
+ * shown as a black core, jagged black-and-red lightning, flying sparks, a brief
+ * hit-stop and a dark red screen flash. Purely procedural, no project assets.
+ * Spawned by UBlackFlashSubsystem when a punch procs.
+ */
+UCLASS(NotBlueprintable, NotPlaceable)
+class ABlackFlashActor : public AActor
+{
+	GENERATED_BODY()
+
+public:
+	ABlackFlashActor();
+
+	/** Plays the effect at Location. Direction points from the puncher towards the target. */
+	void Begin(const FVector& Location, const FVector& Direction);
+
+	virtual void Tick(float DeltaSeconds) override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+
+private:
+	enum class EKind : uint8 { Core, Shell, Beam, Spark };
+
+	struct FPiece
+	{
+		EKind Kind = EKind::Beam;
+		UStaticMeshComponent* Comp = nullptr;
+		UMaterialInstanceDynamic* MID = nullptr;
+		float Birth = 0.f;
+		float Life = 0.4f;
+		FVector A = FVector::ZeroVector;
+		FVector B = FVector::ZeroVector;
+		FVector Vel = FVector::ZeroVector;
+		FVector Spin = FVector::ZeroVector;
+		float Width = 3.f;
+		float Intensity = 1.f;
+		float Alpha = 1.f;
+		FLinearColor Color = FLinearColor::Black;
+		bool bShown = false;
+	};
+
+	FPiece& AddPiece(EKind Kind, UStaticMesh* Mesh, float Birth, float Life, const FLinearColor& Color, float Intensity, float Alpha);
+	void AddBolt(const FVector& Dir, float Length, float Birth);
+	void UpdatePiece(FPiece& P, float Real);
+	void RestoreTime();
+
+	UPROPERTY() TObjectPtr<UStaticMesh> CubeMesh;
+	UPROPERTY() TObjectPtr<UStaticMesh> SphereMesh;
+	UPROPERTY() TObjectPtr<UMaterialInterface> FxMaterial;
+	UPROPERTY() TObjectPtr<UPostProcessComponent> PostProcess;
+
+	TArray<FPiece> Pieces;
+	FVector Origin = FVector::ZeroVector;
+	float Time = 0.f;
+	bool bHitStopActive = false;
+	float SavedDilation = 1.f;
+
+	static constexpr float TotalDuration = 1.0f;
+	static constexpr float HitStopDuration = 0.14f;
+	static constexpr float HitStopDilation = 0.04f;
+};

@@ -16,6 +16,7 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "Misc/App.h"
+#include "SoulslikeDamageTypes.h"
 #include "UObject/ConstructorHelpers.h"
 
 namespace JC
@@ -341,7 +342,7 @@ void AJudgementCutActor::ApplyDamagePulse()
 	AController* CauserController = CasterPC.Get();
 	for (APawn* P : Targets)
 	{
-		UGameplayStatics::ApplyDamage(P, 45.f, CauserController, Caster, UDamageType::StaticClass());
+		UGameplayStatics::ApplyDamage(P, 45.f, CauserController, Caster, UJudgementCutDamageType::StaticClass());
 		if (PulsesDone == 0)
 		{
 			if (ACharacter* Ch = Cast<ACharacter>(P))
