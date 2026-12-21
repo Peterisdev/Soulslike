@@ -8,15 +8,11 @@
 #include "InputCoreTypes.h"
 #include "Components/InputComponent.h"
 #include "JudgementCutActor.h"
+#include "ResourceSubsystem.h"
 
 static TAutoConsoleVariable<int32> CVarJCEnabled(
 	TEXT("jc.Enabled"), 1,
 	TEXT("1 = Judgement Cut ability available (V / gamepad Y), 0 = fully disabled (original behaviour)."),
-	ECVF_Default);
-
-static TAutoConsoleVariable<float> CVarJCCooldown(
-	TEXT("jc.Cooldown"), 8.f,
-	TEXT("Seconds before the Judgement Cut can be used again."),
 	ECVF_Default);
 
 static FAutoConsoleCommandWithWorld CmdJudgementCut(
@@ -77,22 +73,24 @@ void UJudgementCutSubsystem::Trigger()
 		return;
 	}
 
-	const double Now = GetWorld()->GetRealTimeSeconds();
-	if (Now < ReadyAt)
+	// Costs part of the skill energy gauge (filled by landing hits); nothing is spent unless it can be paid in full.
+	UResourceSubsystem* Res = GetWorld()->GetSubsystem<UResourceSubsystem>();
+	const float Cost = Res ? Res->GetJudgementCutCost() : 0.f;
+	if (Res && !Res->TryConsume(Cost))
 	{
 		if (GEngine)
 		{
-			GEngine->AddOnScreenDebugMessage(918, 1.f, FColor::Silver, FString::Printf(TEXT("Judgement Cut ready in %.1fs"), ReadyAt - Now));
+			GEngine->AddOnScreenDebugMessage(918, 1.5f, FColor::Cyan, FString::Printf(TEXT("Judgement Cut needs %.0f energy (you have %.0f) - land hits to charge it"), Cost, Res->GetEnergy()));
 		}
 		return;
 	}
+
 	FActorSpawnParameters Params;
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 	AJudgementCutActor* Cut = GetWorld()->SpawnActor<AJudgementCutActor>(AJudgementCutActor::StaticClass(), FTransform::Identity, Params);
 	if (Cut)
 	{
 		Active = Cut;
-		ReadyAt = Now + CVarJCCooldown.GetValueOnGameThread();
 		Cut->Begin(Pawn);
 	}
 }

@@ -3,6 +3,7 @@
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
 #include "BlackFlashActor.h"
+#include "ResourceSubsystem.h"
 #include "SoulslikeUtil.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "CollisionQueryParams.h"
@@ -21,8 +22,8 @@ static TAutoConsoleVariable<int32> CVarBFEnabled(
 	ECVF_Default);
 
 static TAutoConsoleVariable<float> CVarBFChance(
-	TEXT("bf.Chance"), 0.2f,
-	TEXT("Base chance (0..1) that a punch lands as a Black Flash. 0.6 while in the zone."),
+	TEXT("bf.Chance"), 0.07f,
+	TEXT("Base chance (0..1) that a punch lands as a Black Flash. Tripled (max 40%) while in the zone, and never twice within 1 second."),
 	ECVF_Default);
 
 static TAutoConsoleVariable<int32> CVarPunchDamage(
@@ -232,12 +233,24 @@ void UBlackFlashSubsystem::HandleAnyDamage(AActor* DamagedActor, float Damage, c
 	const double Now = GetWorld()->GetRealTimeSeconds();
 	LastPlayerDamage.Add(DamagedActor, Now);
 
+	// Landing hits is what fills the skill energy gauge: heavier hits give more.
+	if (UResourceSubsystem* Res = GetWorld()->GetSubsystem<UResourceSubsystem>())
+	{
+		const float Melee = SoulslikeUtil::GetPlayerMeleeDamage(Player);
+		Res->AddEnergy(5.f * FMath::Clamp(Damage / FMath::Max(Melee, 0.01f), 0.5f, 3.f));
+	}
+
 	if (CVarBFEnabled.GetValueOnGameThread() == 0)
 	{
 		return;
 	}
-	const bool bInZone = (Now - LastFlashTime) < 5.0;
-	const float Chance = bInZone ? FMath::Max(0.6f, CVarBFChance.GetValueOnGameThread()) : CVarBFChance.GetValueOnGameThread();
+	if (Now - LastFlashTime < 1.0)
+	{
+		return; // never back to back
+	}
+	const float Base = CVarBFChance.GetValueOnGameThread();
+	const bool bInZone = (Now - LastFlashTime) < 4.0;
+	const float Chance = bInZone ? FMath::Min(0.4f, Base * 3.f) : Base;
 	if (FMath::FRand() > Chance)
 	{
 		return;
@@ -261,6 +274,8 @@ void UBlackFlashSubsystem::Proc(AActor* Target, float Damage, AController* Insti
 	{
 		Fx->Begin(Where, Dir);
 	}
+
+	if (UResourceSubsystem* Res = GetWorld()->GetSubsystem<UResourceSubsystem>()) { Res->AddEnergy(8.f); }
 
 	// 2.5x total damage: the punch already landed once, add the remaining 1.5x.
 	UGameplayStatics::ApplyDamage(Target, Damage * 1.5f, InstigatedBy, Causer, UBlackFlashDamageType::StaticClass());

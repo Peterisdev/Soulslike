@@ -7,6 +7,8 @@
 #include "HAL/IConsoleManager.h"
 #include "Components/PrimitiveComponent.h"
 #include "Rendering/DrawElements.h"
+#include "Misc/App.h"
+#include "ResourceSubsystem.h"
 #include "SoulslikeUtil.h"
 #include "Styling/SlateBrush.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
@@ -67,9 +69,18 @@ public:
 		}
 	}
 
+	/** Skill energy gauge shown under the health bar: Energy of EnergyMax, in Segments chunks; SkillCost lights up what the next skill would spend. */
+	void SetEnergy(float InEnergy, float InEnergyMax, int32 InSegments, float InSkillCost)
+	{
+		Energy = InEnergy;
+		EnergyMax = FMath::Max(InEnergyMax, 1.f);
+		Segments = FMath::Max(InSegments, 1);
+		SkillCost = InSkillCost;
+	}
+
 	virtual FVector2D ComputeDesiredSize(float) const override
 	{
-		return FVector2D(BarWidth() + 2.f * Pad, BarHeight + 2.f * Pad);
+		return FVector2D(BarWidth() + 2.f * Pad, BarHeight + GaugeGap + GaugeHeight + 2.f * Pad);
 	}
 
 	virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& Geo, const FSlateRect& Clip, FSlateWindowElementList& Out,
@@ -122,13 +133,45 @@ public:
 		// End caps that stick out a little.
 		Box(X - 4.f, Y - 3.f, 2.f, H + 6.f, Frame, Layer + 5);
 		Box(X + W + 2.f, Y - 3.f, 2.f, H + 6.f, Frame, Layer + 5);
-		return Layer + 6;
+
+		// Skill energy: short blue segmented gauge under the health bar (the Stellar Blade style chunks).
+		const float GY = Y + H + GaugeGap;
+		const float GW = W * 0.55f;
+		const float SegGap = 4.f;
+		const float SegW = (GW - SegGap * (Segments - 1)) / Segments;
+		const float PerSeg = EnergyMax / Segments;
+		const bool bCanCast = SkillCost > 0.f && Energy + KINDA_SMALL_NUMBER >= SkillCost;
+		const float Pulse = 0.65f + 0.35f * FMath::Sin(Clock * 6.f);
+		for (int32 i = 0; i < Segments; ++i)
+		{
+			const float SX = X + i * (SegW + SegGap);
+			const float Fill = FMath::Clamp((Energy - i * PerSeg) / PerSeg, 0.f, 1.f);
+			Box(SX - 1.f, GY - 1.f, SegW + 2.f, GaugeHeight + 2.f, FLinearColor(0.f, 0.f, 0.f, 0.6f), Layer + 5);
+			Box(SX, GY, SegW, GaugeHeight, FLinearColor(0.02f, 0.05f, 0.09f, 0.9f), Layer + 6);
+			if (Fill > 0.f)
+			{
+				const bool bFull = Fill >= 1.f;
+				const float Glow = (bFull && bCanCast) ? Pulse : 1.f;
+				Box(SX, GY, SegW * Fill, GaugeHeight, bFull ? FLinearColor(0.35f * Glow, 0.80f * Glow, 1.f * Glow, 1.f) : FLinearColor(0.16f, 0.45f, 0.78f, 1.f), Layer + 7);
+				Box(SX, GY, SegW * Fill, 1.f, FLinearColor(0.85f, 0.95f, 1.f, 0.55f), Layer + 8);
+			}
+			// Frame; bright while the segment is part of what the next skill would spend.
+			const bool bSpent = SkillCost > 0.f && (i * PerSeg) < SkillCost - KINDA_SMALL_NUMBER;
+			const FLinearColor Edge = (bCanCast && bSpent) ? FLinearColor(0.55f, 0.9f, 1.f, 0.95f) : FLinearColor(0.32f, 0.42f, 0.5f, 0.85f);
+			Box(SX, GY - 1.f, SegW, 1.f, Edge, Layer + 9);
+			Box(SX, GY + GaugeHeight, SegW, 1.f, Edge, Layer + 9);
+			Box(SX - 1.f, GY - 1.f, 1.f, GaugeHeight + 2.f, Edge, Layer + 9);
+			Box(SX + SegW, GY - 1.f, 1.f, GaugeHeight + 2.f, Edge, Layer + 9);
+		}
+		return Layer + 10;
 	}
 
 private:
 	float BarWidth() const { return FMath::Clamp(280.f + Max * 3.6f, 300.f, 700.f); } // grows with Max HP, like the real thing
 
 	static constexpr float BarHeight = 15.f;
+	static constexpr float GaugeGap = 7.f;
+	static constexpr float GaugeHeight = 7.f;
 	static constexpr float Pad = 8.f;
 
 	FSlateColorBrush White = FSlateColorBrush(FLinearColor::White);
@@ -138,6 +181,10 @@ private:
 	float Trail = 1.f;
 	float TrailHold = 0.f;
 	float Clock = 0.f;
+	float Energy = 0.f;
+	float EnergyMax = 100.f;
+	int32 Segments = 4;
+	float SkillCost = 0.f;
 };
 
 // ---------------------------------------------------------------------------------------------
@@ -218,4 +265,8 @@ void UHealthBarSubsystem::Tick(float DeltaTime)
 
 	const float Real = FMath::Min(static_cast<float>(FApp::GetDeltaTime()), 0.1f);
 	Bar->Update(static_cast<float>(Hp), static_cast<float>(MaxHp), Real);
+	if (const UResourceSubsystem* Res = GetWorld()->GetSubsystem<UResourceSubsystem>())
+	{
+		Bar->SetEnergy(Res->GetEnergy(), Res->GetMaxEnergy(), UResourceSubsystem::NumSegments, Res->GetJudgementCutCost());
+	}
 }

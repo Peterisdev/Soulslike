@@ -32,5 +32,4 @@ private:
 	UPROPERTY() TObjectPtr<UInputComponent> BoundInput;
 	UPROPERTY() TWeakObjectPtr<APlayerController> BoundController;
 	UPROPERTY() TWeakObjectPtr<AJudgementCutActor> Active;
-	double ReadyAt = 0.0;
 };
