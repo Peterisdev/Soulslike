@@ -88,7 +88,9 @@ void UBlackFlashSubsystem::BindDamageTargets()
 		}
 		const APawn* Pawn = Cast<APawn>(Actor);
 		const bool bEnemy = Pawn && !Pawn->IsPlayerControlled();
-		const bool bCombatProp = !Pawn && Actor->GetClass()->GetName().StartsWith(TEXT("BP_Combat_"));
+		// Only things you are meant to hit: not trigger volumes, checkpoints, spawners or lava, which share the BP_Combat_ prefix.
+		const FString ClassName = Actor->GetClass()->GetName();
+		const bool bCombatProp = !Pawn && (ClassName.StartsWith(TEXT("BP_Combat_Dummy")) || ClassName.StartsWith(TEXT("BP_Combat_DamageableBox")));
 		if (bEnemy || bCombatProp)
 		{
 			Actor->OnTakeAnyDamage.AddUniqueDynamic(this, &UBlackFlashSubsystem::HandleAnyDamage);
@@ -125,6 +127,7 @@ void UBlackFlashSubsystem::DetectPunches(float DeltaTime)
 	// Damage scales with the character's own Melee Damage so it fits the Blueprint's health values.
 	const float BaseDamage = SoulslikeUtil::GetPlayerMeleeDamage(Player);
 	const float Damage = BaseDamage * (Montage->GetName().Contains(TEXT("Charged")) ? 2.f : 1.f);
+	LastAttackTime = GetWorld()->GetRealTimeSeconds(); // an attack animation is playing right now
 
 	static const FName HandBones[2] = { FName(TEXT("hand_r")), FName(TEXT("hand_l")) };
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(PunchSweep), false, Player);
@@ -233,14 +236,21 @@ void UBlackFlashSubsystem::HandleAnyDamage(AActor* DamagedActor, float Damage, c
 	const double Now = GetWorld()->GetRealTimeSeconds();
 	LastPlayerDamage.Add(DamagedActor, Now);
 
-	// Landing hits is what fills the skill energy gauge: heavier hits give more.
-	if (UResourceSubsystem* Res = GetWorld()->GetSubsystem<UResourceSubsystem>())
+	// Landing hits is what fills the skill energy gauge: heavier hits give more. It only counts a real,
+	// successful hit: the player is mid-attack (or just was), and the victim is within punching reach.
+	const bool bAttackingNow = (Now - LastAttackTime) < 0.6;
+	const bool bInReach = FVector::Dist(DamagedActor->GetActorLocation(), Player->GetActorLocation()) <= 450.f;
+	if (bAttackingNow && bInReach)
 	{
-		const float Melee = SoulslikeUtil::GetPlayerMeleeDamage(Player);
-		Res->AddEnergy(5.f * FMath::Clamp(Damage / FMath::Max(Melee, 0.01f), 0.5f, 3.f));
+		if (UResourceSubsystem* Res = GetWorld()->GetSubsystem<UResourceSubsystem>())
+		{
+			const float Melee = SoulslikeUtil::GetPlayerMeleeDamage(Player);
+			Res->AddEnergy(5.f * FMath::Clamp(Damage / FMath::Max(Melee, 0.01f), 0.5f, 3.f));
+		}
 	}
 
-	if (CVarBFEnabled.GetValueOnGameThread() == 0)
+	// A Black Flash is also a punch landing, not any damage the player happens to cause.
+	if (!bAttackingNow || !bInReach || CVarBFEnabled.GetValueOnGameThread() == 0)
 	{
 		return;
 	}

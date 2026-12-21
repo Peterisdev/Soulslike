@@ -55,6 +55,7 @@ private:
 	TArray<FPendingPunch> Pending;
 	FVector PrevHand[2] = { FVector::ZeroVector, FVector::ZeroVector };
 	bool bHavePrevHands = false;
+	double LastAttackTime = -1000.0;
 	float ScanTimer = 0.f;
 	double LastFlashTime = -1000.0;
 };
