@@ -22,8 +22,8 @@ static TAutoConsoleVariable<int32> CVarBFEnabled(
 	ECVF_Default);
 
 static TAutoConsoleVariable<float> CVarBFChance(
-	TEXT("bf.Chance"), 0.07f,
-	TEXT("Base chance (0..1) that a punch lands as a Black Flash. Tripled (max 40%) while in the zone, and never twice within 1 second."),
+	TEXT("bf.Chance"), 0.15f,
+	TEXT("Base chance (0..1) that a punch lands as a Black Flash. 2.5x (max 40%) while in the zone, and never twice within 0.7 seconds."),
 	ECVF_Default);
 
 static TAutoConsoleVariable<int32> CVarPunchDamage(
@@ -254,13 +254,13 @@ void UBlackFlashSubsystem::HandleAnyDamage(AActor* DamagedActor, float Damage, c
 	{
 		return;
 	}
-	if (Now - LastFlashTime < 1.0)
+	if (Now - LastFlashTime < 0.7)
 	{
 		return; // never back to back
 	}
 	const float Base = CVarBFChance.GetValueOnGameThread();
 	const bool bInZone = (Now - LastFlashTime) < 4.0;
-	const float Chance = bInZone ? FMath::Min(0.4f, Base * 3.f) : Base;
+	const float Chance = bInZone ? FMath::Min(0.4f, Base * 2.5f) : Base;
 	if (FMath::FRand() > Chance)
 	{
 		return;
