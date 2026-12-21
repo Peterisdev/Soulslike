@@ -39,7 +39,9 @@ private:
  * standing still or attacking. The lock drops when the target dies, is lost behind cover or is
  * too far away. Judgement Cut aims at the locked target.
  *
- * Console variable: lock.Enabled (0 = off)
+ * Also pulls the follow camera back by cam.DistanceScale (default 1.5) so more of the surroundings is visible.
+ *
+ * Console variables: lock.Enabled (0 = off), cam.DistanceScale (1 = original camera distance)
  */
 UCLASS()
 class ULockOnSubsystem : public UTickableWorldSubsystem
@@ -74,6 +76,8 @@ private:
 	UPROPERTY() TWeakObjectPtr<AActor> Target;
 	UPROPERTY() TObjectPtr<ALockOnMarker> Marker;
 
+	TWeakObjectPtr<APawn> CameraPawn;
+	float OriginalArmLength = 0.f;
 	float LostSightTime = 0.f;
 	float Clock = 0.f;
 };

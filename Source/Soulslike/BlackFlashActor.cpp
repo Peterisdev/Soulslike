@@ -101,9 +101,9 @@ void ABlackFlashActor::AddBolt(const FVector& Dir, float Length, float Birth)
 		const float SegBirth = Birth + k * 0.008f;
 		// Black outline, then a hot red core on top of it.
 		FPiece& Out = AddPiece(EKind::Beam, CubeMesh, SegBirth, Life, Black, 1.f, 0.92f);
-		Out.A = Prev; Out.B = Next; Out.Width = 11.f * (1.f - 0.07f * k);
+		Out.A = Prev; Out.B = Next; Out.Width = 5.f * (1.f - 0.07f * k);
 		FPiece& In = AddPiece(EKind::Beam, CubeMesh, SegBirth, Life, Red, 14.f, 1.f);
-		In.A = Prev; In.B = Next; In.Width = 3.6f * (1.f - 0.07f * k);
+		In.A = Prev; In.B = Next; In.Width = 1.6f * (1.f - 0.07f * k);
 		Prev = Next;
 	}
 }

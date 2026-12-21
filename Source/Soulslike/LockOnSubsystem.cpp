@@ -13,6 +13,7 @@
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
+#include "GameFramework/SpringArmComponent.h"
 #include "HAL/IConsoleManager.h"
 #include "InputCoreTypes.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -23,6 +24,11 @@
 static TAutoConsoleVariable<int32> CVarLockEnabled(
 	TEXT("lock.Enabled"), 1,
 	TEXT("1 = target lock-on available (Tab / Middle Mouse / Right Stick click), 0 = disabled."),
+	ECVF_Default);
+
+static TAutoConsoleVariable<float> CVarCamScale(
+	TEXT("cam.DistanceScale"), 1.5f,
+	TEXT("Multiplier on the follow camera distance (spring arm length). 1 = original, 1.5 = a bit further back."),
 	ECVF_Default);
 
 namespace
@@ -279,6 +285,21 @@ void ULockOnSubsystem::Tick(float DeltaTime)
 		BoundInput->BindKey(EKeys::Gamepad_DPad_Left, IE_Pressed, this, &ULockOnSubsystem::CycleLeft);
 		PC->PushInputComponent(BoundInput);
 		BoundController = PC;
+	}
+
+	// Follow camera: pull back by cam.DistanceScale so the surroundings stay in view.
+	if (APawn* Pawn = PC ? PC->GetPawn() : nullptr)
+	{
+		if (USpringArmComponent* Arm = Pawn->FindComponentByClass<USpringArmComponent>())
+		{
+			if (CameraPawn.Get() != Pawn)
+			{
+				CameraPawn = Pawn;
+				OriginalArmLength = Arm->TargetArmLength;
+			}
+			const float WantLen = OriginalArmLength * FMath::Max(0.1f, CVarCamScale.GetValueOnGameThread());
+			Arm->TargetArmLength = FMath::FInterpTo(Arm->TargetArmLength, WantLen, FMath::Min(static_cast<float>(FApp::GetDeltaTime()), 0.1f), 4.f);
+		}
 	}
 
 	AActor* Locked = Target.Get();
