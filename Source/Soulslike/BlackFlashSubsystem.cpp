@@ -201,7 +201,8 @@ void UBlackFlashSubsystem::ResolvePendingPunches()
 		{
 			continue;
 		}
-		UGameplayStatics::ApplyDamage(Target, P.Damage, PC, Player, UDamageType::StaticClass());
+		// +-10% spread so repeated hits don't read as identical numbers.
+		UGameplayStatics::ApplyDamage(Target, P.Damage * FMath::FRandRange(0.9f, 1.1f), PC, Player, UDamageType::StaticClass());
 		if (ACharacter* Ch = Cast<ACharacter>(Target))
 		{
 			const FVector Dir = (Ch->GetActorLocation() - Player->GetActorLocation()).GetSafeNormal2D();

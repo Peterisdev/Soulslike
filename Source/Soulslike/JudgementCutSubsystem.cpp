@@ -1,5 +1,6 @@
 #include "JudgementCutSubsystem.h"
 
+#include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
@@ -11,6 +12,11 @@
 static TAutoConsoleVariable<int32> CVarJCEnabled(
 	TEXT("jc.Enabled"), 1,
 	TEXT("1 = Judgement Cut ability available (V / gamepad Y), 0 = fully disabled (original behaviour)."),
+	ECVF_Default);
+
+static TAutoConsoleVariable<float> CVarJCCooldown(
+	TEXT("jc.Cooldown"), 8.f,
+	TEXT("Seconds before the Judgement Cut can be used again."),
 	ECVF_Default);
 
 static FAutoConsoleCommandWithWorld CmdJudgementCut(
@@ -70,12 +76,23 @@ void UJudgementCutSubsystem::Trigger()
 	{
 		return;
 	}
+
+	const double Now = GetWorld()->GetRealTimeSeconds();
+	if (Now < ReadyAt)
+	{
+		if (GEngine)
+		{
+			GEngine->AddOnScreenDebugMessage(918, 1.f, FColor::Silver, FString::Printf(TEXT("Judgement Cut ready in %.1fs"), ReadyAt - Now));
+		}
+		return;
+	}
 	FActorSpawnParameters Params;
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 	AJudgementCutActor* Cut = GetWorld()->SpawnActor<AJudgementCutActor>(AJudgementCutActor::StaticClass(), FTransform::Identity, Params);
 	if (Cut)
 	{
 		Active = Cut;
+		ReadyAt = Now + CVarJCCooldown.GetValueOnGameThread();
 		Cut->Begin(Pawn);
 	}
 }

@@ -22,7 +22,7 @@ public:
 	virtual float TakeDamage(float DamageAmount, const FDamageEvent& DamageEvent, AController* EventInstigator, AActor* DamageCauser) override;
 
 private:
-	static constexpr float MaxHealth = 20.f;
+	static constexpr float MaxHealth = 200.f;
 	float Health = MaxHealth;
 	float RefillTimer = -1.f;
 };

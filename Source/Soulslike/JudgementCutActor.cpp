@@ -17,6 +17,7 @@
 #include "Materials/MaterialInterface.h"
 #include "Misc/App.h"
 #include "SoulslikeDamageTypes.h"
+#include "SoulslikeUtil.h"
 #include "LockOnSubsystem.h"
 #include "UObject/ConstructorHelpers.h"
 
@@ -347,9 +348,11 @@ void AJudgementCutActor::ApplyDamagePulse()
 	TArray<APawn*> Targets;
 	GatherTargets(Center, CageHalf * 1.75f, Targets);
 	AController* CauserController = CasterPC.Get();
+	// Six pulses of 1.5x the caster's melee damage: a standard enemy dies to the full cut, tougher ones survive it.
+	const float PulseDamage = SoulslikeUtil::GetPlayerMeleeDamage(Caster) * 1.5f;
 	for (APawn* P : Targets)
 	{
-		UGameplayStatics::ApplyDamage(P, 45.f, CauserController, Caster, UJudgementCutDamageType::StaticClass());
+		UGameplayStatics::ApplyDamage(P, PulseDamage, CauserController, Caster, UJudgementCutDamageType::StaticClass());
 		if (PulsesDone == 0)
 		{
 			if (ACharacter* Ch = Cast<ACharacter>(P))

@@ -5,7 +5,7 @@
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
-#include "Misc/App.h"
+#include "Components/PrimitiveComponent.h"
 #include "Rendering/DrawElements.h"
 #include "SoulslikeUtil.h"
 #include "Styling/SlateBrush.h"
@@ -16,6 +16,11 @@
 static TAutoConsoleVariable<int32> CVarHealthBar(
 	TEXT("hud.HealthBar"), 1,
 	TEXT("1 = show the Elden Ring style player health bar, 0 = hide it."),
+	ECVF_Default);
+
+static TAutoConsoleVariable<int32> CVarHideOverhead(
+	TEXT("hud.HideOverheadLifeBar"), 1,
+	TEXT("1 = hide the Blueprint's floating green life bar above the player (the HUD bar replaces it)."),
 	ECVF_Default);
 
 // ---------------------------------------------------------------------------------------------
@@ -121,7 +126,7 @@ public:
 	}
 
 private:
-	float BarWidth() const { return FMath::Clamp(260.f + Max * 18.f, 280.f, 640.f); } // grows with Max HP, like the real thing
+	float BarWidth() const { return FMath::Clamp(280.f + Max * 3.6f, 300.f, 700.f); } // grows with Max HP, like the real thing
 
 	static constexpr float BarHeight = 15.f;
 	static constexpr float Pad = 8.f;
@@ -172,6 +177,22 @@ void UHealthBarSubsystem::Tick(float DeltaTime)
 	double Hp = 0.0, MaxHp = 0.0;
 	const bool bShow = CVarHealthBar.GetValueOnGameThread() != 0 && Pawn
 		&& SoulslikeUtil::GetNumber(Pawn, TEXT("Current HP"), Hp) && SoulslikeUtil::GetNumber(Pawn, TEXT("Max HP"), MaxHp);
+
+	// The Blueprint's floating green life bar sits on top of the character; the HUD bar replaces it.
+	if (Pawn && bShow && CVarHideOverhead.GetValueOnGameThread() != 0 && HiddenOverheadFor.Get() != Pawn)
+	{
+		HiddenOverheadFor = Pawn;
+		TInlineComponentArray<UPrimitiveComponent*> Prims;
+		Pawn->GetComponents(Prims);
+		for (UPrimitiveComponent* C : Prims)
+		{
+			if (C->GetClass()->GetName() == TEXT("WidgetComponent") && C->GetName().Contains(TEXT("Life")))
+			{
+				C->SetVisibility(false);
+				C->SetHiddenInGame(true);
+			}
+		}
+	}
 
 	if (!bShow)
 	{

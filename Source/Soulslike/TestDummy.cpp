@@ -56,7 +56,7 @@ float ATestDummy::TakeDamage(float DamageAmount, const FDamageEvent& DamageEvent
 	{
 		Health -= Dealt;
 		const bool bBonus = DamageEvent.DamageTypeClass && DamageEvent.DamageTypeClass->GetName().Contains(TEXT("BlackFlash"));
-		const FString Text = FString::Printf(TEXT("%s%.1f"), bBonus ? TEXT("BLACK FLASH +") : TEXT("-"), Dealt);
+		const FString Text = FString::Printf(TEXT("%s%.0f"), bBonus ? TEXT("BLACK FLASH +") : TEXT("-"), Dealt);
 #if ENABLE_DRAW_DEBUG
 		DrawDebugString(GetWorld(), GetActorLocation() + FVector(0, 0, 150.f + FMath::FRandRange(0.f, 40.f)), Text, nullptr,
 			bBonus ? FColor::Red : FColor::White, 1.2f, false, bBonus ? 1.8f : 1.2f);
@@ -79,7 +79,7 @@ void ATestDummy::Tick(float DeltaSeconds)
 		if (RefillTimer < 0.f) { Health = MaxHealth; }
 	}
 #if ENABLE_DRAW_DEBUG
-	const FString Status = (RefillTimer >= 0.f) ? FString(TEXT("K.O.")) : FString::Printf(TEXT("DUMMY  %.1f / %.0f"), Health, MaxHealth);
+	const FString Status = (RefillTimer >= 0.f) ? FString(TEXT("K.O.")) : FString::Printf(TEXT("DUMMY  %.0f / %.0f"), Health, MaxHealth);
 	DrawDebugString(GetWorld(), GetActorLocation() + FVector(0, 0, 130.f), Status, nullptr,
 		(RefillTimer >= 0.f) ? FColor::Orange : FColor::Green, 0.f, false, 1.f);
 #endif

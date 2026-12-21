@@ -25,6 +25,24 @@ namespace SoulslikeUtil
 		return true;
 	}
 
+	/** Writes a numeric Blueprint variable by name. Returns false if it does not exist. */
+	inline bool SetNumber(UObject* Object, const TCHAR* VariableName, double Value)
+	{
+		if (!Object)
+		{
+			return false;
+		}
+		const FNumericProperty* Prop = CastField<FNumericProperty>(Object->GetClass()->FindPropertyByName(FName(VariableName)));
+		if (!Prop)
+		{
+			return false;
+		}
+		void* Ptr = Prop->ContainerPtrToValuePtr<void>(Object);
+		if (Prop->IsFloatingPoint()) { Prop->SetFloatingPointPropertyValue(Ptr, Value); }
+		else { Prop->SetIntPropertyValue(Ptr, static_cast<int64>(FMath::RoundToInt(Value))); }
+		return true;
+	}
+
 	/** Damage one regular punch of the player deals (the Blueprint's "Melee Damage"). */
 	inline float GetPlayerMeleeDamage(const UObject* Player)
 	{

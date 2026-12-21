@@ -34,4 +34,5 @@ private:
 	TSharedPtr<SWidget> Root;
 	TSharedPtr<SEldenHealthBar> Bar;
 	TWeakObjectPtr<class UGameViewportClient> Viewport;
+	TWeakObjectPtr<const APawn> HiddenOverheadFor;
 };
