@@ -17,6 +17,7 @@
 #include "Materials/MaterialInterface.h"
 #include "Misc/App.h"
 #include "SoulslikeDamageTypes.h"
+#include "LockOnSubsystem.h"
 #include "UObject/ConstructorHelpers.h"
 
 namespace JC
@@ -224,6 +225,12 @@ void AJudgementCutActor::BuildScene()
 		// Prefer what the player is looking at.
 		const float Score = D.Size() * (FVector::DotProduct(D.GetSafeNormal(), Forward) > 0.f ? 1.f : 2.5f);
 		if (Score < Best) { Best = Score; Seed = P; }
+	}
+
+	// Judgement Cut aims at the locked-on target when there is one.
+	if (const ULockOnSubsystem* Lock = GetWorld()->GetSubsystem<ULockOnSubsystem>())
+	{
+		if (APawn* LockedPawn = Cast<APawn>(Lock->GetTarget())) { Seed = LockedPawn; }
 	}
 
 	if (Seed)

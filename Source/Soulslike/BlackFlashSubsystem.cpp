@@ -1,6 +1,10 @@
 #include "BlackFlashSubsystem.h"
 
+#include "Animation/AnimInstance.h"
+#include "Animation/AnimMontage.h"
 #include "BlackFlashActor.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "CollisionQueryParams.h"
 #include "EngineUtils.h"
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
@@ -20,6 +24,11 @@ static TAutoConsoleVariable<float> CVarBFChance(
 	TEXT("Base chance (0..1) that a punch lands as a Black Flash. 0.6 while in the zone."),
 	ECVF_Default);
 
+static TAutoConsoleVariable<int32> CVarPunchDamage(
+	TEXT("bf.PunchDamage"), 1,
+	TEXT("1 = punches that the Blueprint did not damage get regular damage from C++, 0 = off."),
+	ECVF_Default);
+
 static FAutoConsoleCommandWithWorld CmdBlackFlash(
 	TEXT("BlackFlash"),
 	TEXT("Previews the Black Flash effect in front of the local player."),
@@ -33,6 +42,14 @@ static FAutoConsoleCommandWithWorld CmdBlackFlash(
 			}
 		}
 	}));
+
+namespace
+{
+	constexpr float FistMinSpeed = 450.f;      // uu/s: slower than this is not a strike
+	constexpr float FistRadius = 38.f;
+	constexpr float RehitDelay = 0.45f;        // seconds before the same target can be struck again
+	constexpr float BlueprintGrace = 0.12f;    // wait this long to see if the Blueprint damages it first
+}
 
 bool UBlackFlashSubsystem::ShouldCreateSubsystem(UObject* Outer) const
 {
@@ -54,6 +71,8 @@ void UBlackFlashSubsystem::Tick(float DeltaTime)
 		ScanTimer = 0.5f;
 		BindDamageTargets();
 	}
+	DetectPunches(DeltaTime);
+	ResolvePendingPunches();
 }
 
 void UBlackFlashSubsystem::BindDamageTargets()
@@ -79,12 +98,113 @@ void UBlackFlashSubsystem::BindDamageTargets()
 	{
 		if (!It->IsValid()) { It.RemoveCurrent(); }
 	}
+	for (auto It = LastPlayerDamage.CreateIterator(); It; ++It)
+	{
+		if (!It.Key().IsValid()) { It.RemoveCurrent(); }
+	}
+	for (auto It = LastPunchContact.CreateIterator(); It; ++It)
+	{
+		if (!It.Key().IsValid()) { It.RemoveCurrent(); }
+	}
+}
+
+void UBlackFlashSubsystem::DetectPunches(float DeltaTime)
+{
+	const APlayerController* PC = GetWorld()->GetFirstPlayerController();
+	const ACharacter* Player = PC ? Cast<ACharacter>(PC->GetPawn()) : nullptr;
+	USkeletalMeshComponent* Mesh = Player ? Player->GetMesh() : nullptr;
+	UAnimInstance* Anim = Mesh ? Mesh->GetAnimInstance() : nullptr;
+	const UAnimMontage* Montage = Anim ? Anim->GetCurrentActiveMontage() : nullptr;
+	if (!Montage || !Montage->GetName().Contains(TEXT("Attack")) || DeltaTime <= KINDA_SMALL_NUMBER)
+	{
+		bHavePrevHands = false;
+		return;
+	}
+	const float Damage = Montage->GetName().Contains(TEXT("Charged")) ? 60.f : 25.f;
+
+	static const FName HandBones[2] = { FName(TEXT("hand_r")), FName(TEXT("hand_l")) };
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(PunchSweep), false, Player);
+	FCollisionObjectQueryParams Objects;
+	Objects.AddObjectTypesToQuery(ECC_Pawn);
+	Objects.AddObjectTypesToQuery(ECC_WorldDynamic);
+	Objects.AddObjectTypesToQuery(ECC_PhysicsBody);
+
+	const double Now = GetWorld()->GetRealTimeSeconds();
+	for (int32 i = 0; i < 2; ++i)
+	{
+		const FVector Cur = Mesh->GetSocketLocation(HandBones[i]);
+		if (bHavePrevHands && FVector::Dist(PrevHand[i], Cur) / DeltaTime >= FistMinSpeed)
+		{
+			TArray<FHitResult> Hits;
+			GetWorld()->SweepMultiByObjectType(Hits, PrevHand[i], Cur, FQuat::Identity, Objects, FCollisionShape::MakeSphere(FistRadius), Params);
+			for (const FHitResult& Hit : Hits)
+			{
+				AActor* Target = Hit.GetActor();
+				if (!Target || !Bound.Contains(Target))
+				{
+					continue;
+				}
+				const double* Last = LastPunchContact.Find(Target);
+				if (Last && Now - *Last < RehitDelay)
+				{
+					continue;
+				}
+				LastPunchContact.Add(Target, Now);
+				FPendingPunch& P = Pending.AddDefaulted_GetRef();
+				P.Target = Target;
+				P.Contact = Now;
+				P.Due = Now + BlueprintGrace;
+				P.Damage = Damage;
+			}
+		}
+		PrevHand[i] = Cur;
+	}
+	bHavePrevHands = true;
+}
+
+void UBlackFlashSubsystem::ResolvePendingPunches()
+{
+	if (Pending.IsEmpty())
+	{
+		return;
+	}
+	APlayerController* PC = GetWorld()->GetFirstPlayerController();
+	APawn* Player = PC ? PC->GetPawn() : nullptr;
+	const double Now = GetWorld()->GetRealTimeSeconds();
+
+	for (int32 i = Pending.Num() - 1; i >= 0; --i)
+	{
+		const FPendingPunch P = Pending[i];
+		if (Now < P.Due)
+		{
+			continue;
+		}
+		Pending.RemoveAtSwap(i);
+
+		AActor* Target = P.Target.Get();
+		if (!Target || !Player || CVarPunchDamage.GetValueOnGameThread() == 0)
+		{
+			continue;
+		}
+		// Did the Blueprint already hurt it with this punch?
+		const double* LastHurt = LastPlayerDamage.Find(Target);
+		if (LastHurt && *LastHurt >= P.Contact)
+		{
+			continue;
+		}
+		UGameplayStatics::ApplyDamage(Target, P.Damage, PC, Player, UDamageType::StaticClass());
+		if (ACharacter* Ch = Cast<ACharacter>(Target))
+		{
+			const FVector Dir = (Ch->GetActorLocation() - Player->GetActorLocation()).GetSafeNormal2D();
+			Ch->LaunchCharacter(Dir * 300.f + FVector(0, 0, 120.f), true, true);
+		}
+	}
 }
 
 void UBlackFlashSubsystem::HandleAnyDamage(AActor* DamagedActor, float Damage, const UDamageType* DamageType,
 	AController* InstigatedBy, AActor* DamageCauser)
 {
-	if (CVarBFEnabled.GetValueOnGameThread() == 0 || Damage <= 0.f || !IsValid(DamagedActor))
+	if (Damage <= 0.f || !IsValid(DamagedActor))
 	{
 		return;
 	}
@@ -106,6 +226,12 @@ void UBlackFlashSubsystem::HandleAnyDamage(AActor* DamagedActor, float Damage, c
 	}
 
 	const double Now = GetWorld()->GetRealTimeSeconds();
+	LastPlayerDamage.Add(DamagedActor, Now);
+
+	if (CVarBFEnabled.GetValueOnGameThread() == 0)
+	{
+		return;
+	}
 	const bool bInZone = (Now - LastFlashTime) < 5.0;
 	const float Chance = bInZone ? FMath::Max(0.6f, CVarBFChance.GetValueOnGameThread()) : CVarBFChance.GetValueOnGameThread();
 	if (FMath::FRand() > Chance)
