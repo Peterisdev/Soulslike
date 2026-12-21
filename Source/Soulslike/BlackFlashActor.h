@@ -11,10 +11,13 @@ class UMaterialInstanceDynamic;
 class UPostProcessComponent;
 
 /**
- * Yuji Itadori's Black Flash (Jujutsu Kaisen): a distortion of space on impact,
- * shown as a black core, jagged black-and-red lightning, flying sparks, a brief
- * hit-stop and a dark red screen flash. Purely procedural, no project assets.
- * Spawned by UBlackFlashSubsystem when a punch procs.
+ * Yuji Itadori's Black Flash (Jujutsu Kaisen), modelled on how the anime stages it:
+ *  - a one-frame white impact flash, then the screen drops into dark red
+ *  - a small black core that collapses, with a red shell and a flat shockwave ring facing the camera
+ *  - crackling black lightning with a red edge: forked, tapered, re-rolled in several quick waves so it flickers
+ *  - thin red / black slivers streaking away from the point of impact
+ *  - a short hit-stop
+ * Purely procedural, no project assets. Spawned by UBlackFlashSubsystem when a punch procs.
  */
 UCLASS(NotBlueprintable, NotPlaceable)
 class ABlackFlashActor : public AActor
@@ -31,7 +34,7 @@ public:
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 private:
-	enum class EKind : uint8 { Core, Shell, Beam, Spark };
+	enum class EKind : uint8 { Core, Shell, Beam, Spark, Ring };
 
 	struct FPiece
 	{
@@ -47,12 +50,19 @@ private:
 		float Width = 3.f;
 		float Intensity = 1.f;
 		float Alpha = 1.f;
+		float Seed = 0.f;
 		FLinearColor Color = FLinearColor::Black;
 		bool bShown = false;
 	};
 
 	FPiece& AddPiece(EKind Kind, UStaticMesh* Mesh, float Birth, float Life, const FLinearColor& Color, float Intensity, float Alpha);
-	void AddBolt(const FVector& Dir, float Length, float Birth);
+	/** One run of a bolt, drawn as a black outline plus a red core, tapering from RootWidth to the tip. */
+	void AddPolyline(const TArray<FVector>& Points, float RootWidth, float Birth, float Life, bool bHotCore);
+	/** Midpoint-displaced jagged line, like real lightning. */
+	static void MakeJaggedLine(const FVector& Start, const FVector& End, int32 Levels, float Roughness, TArray<FVector>& Out);
+	void AddBolt(const FVector& Dir, float Length, float Birth, float Life, float Width);
+	void SpawnWave(int32 WaveIndex);
+	void PlaceBeam(FPiece& P, const FVector& From, const FVector& To, float Width, float Grow) const;
 	void UpdatePiece(FPiece& P, float Real);
 	void RestoreTime();
 
@@ -63,11 +73,13 @@ private:
 
 	TArray<FPiece> Pieces;
 	FVector Origin = FVector::ZeroVector;
+	FVector Forward = FVector::ForwardVector;
+	int32 NextWave = 0;
 	float Time = 0.f;
 	bool bHitStopActive = false;
 	float SavedDilation = 1.f;
 
 	static constexpr float TotalDuration = 1.0f;
-	static constexpr float HitStopDuration = 0.14f;
+	static constexpr float HitStopDuration = 0.12f;
 	static constexpr float HitStopDilation = 0.04f;
 };

@@ -6,6 +6,7 @@
 #include "Engine/CollisionProfile.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
@@ -15,8 +16,14 @@
 namespace BF
 {
 	static const FLinearColor Black(0.f, 0.f, 0.f, 1.f);
-	static const FLinearColor Red(1.00f, 0.05f, 0.04f, 1.f);
-	static const FLinearColor Crimson(0.70f, 0.00f, 0.02f, 1.f);
+	static const FLinearColor Red(1.00f, 0.06f, 0.05f, 1.f);
+	static const FLinearColor HotRed(1.00f, 0.30f, 0.25f, 1.f);
+	static const FLinearColor Crimson(0.80f, 0.00f, 0.03f, 1.f);
+
+	// Lightning is re-rolled in quick bursts, which is what makes it crackle instead of sit there.
+	static constexpr int32 NumWaves = 4;
+	static constexpr float WaveTime[NumWaves] = { 0.00f, 0.055f, 0.12f, 0.20f };
+	static constexpr int32 WaveBolts[NumWaves] = { 7, 6, 5, 3 };
 
 	static float EaseOut(float X) { X = FMath::Clamp(X, 0.f, 1.f); return 1.f - FMath::Cube(1.f - X); }
 }
@@ -48,11 +55,6 @@ ABlackFlashActor::ABlackFlashActor()
 	S.bOverride_VignetteIntensity = true;
 	S.bOverride_SceneFringeIntensity = true;
 	S.bOverride_BloomIntensity = true;
-	S.ColorSaturation = FVector4(0.55f, 0.35f, 0.35f, 1.f);
-	S.ColorGain = FVector4(0.55f, 0.22f, 0.22f, 1.f);
-	S.VignetteIntensity = 1.6f;
-	S.SceneFringeIntensity = 4.f;
-	S.BloomIntensity = 3.f;
 }
 
 ABlackFlashActor::FPiece& ABlackFlashActor::AddPiece(EKind Kind, UStaticMesh* Mesh, float Birth, float Life,
@@ -65,6 +67,7 @@ ABlackFlashActor::FPiece& ABlackFlashActor::AddPiece(EKind Kind, UStaticMesh* Me
 	P.Color = Color;
 	P.Intensity = Intensity;
 	P.Alpha = Alpha;
+	P.Seed = FMath::FRand() * 100.f;
 
 	UStaticMeshComponent* C = NewObject<UStaticMeshComponent>(this);
 	C->SetStaticMesh(Mesh);
@@ -84,27 +87,75 @@ ABlackFlashActor::FPiece& ABlackFlashActor::AddPiece(EKind Kind, UStaticMesh* Me
 	return P;
 }
 
-void ABlackFlashActor::AddBolt(const FVector& Dir, float Length, float Birth)
+void ABlackFlashActor::MakeJaggedLine(const FVector& Start, const FVector& End, int32 Levels, float Roughness, TArray<FVector>& Out)
+{
+	Out.Reset();
+	Out.Add(Start);
+	Out.Add(End);
+	float Offset = FVector::Dist(Start, End) * Roughness;
+	for (int32 Level = 0; Level < Levels; ++Level)
+	{
+		TArray<FVector> Next;
+		Next.Reserve(Out.Num() * 2);
+		for (int32 i = 0; i + 1 < Out.Num(); ++i)
+		{
+			const FVector A = Out[i], B = Out[i + 1];
+			const FVector Dir = (B - A).GetSafeNormal();
+			const FVector Perp = FVector::CrossProduct(Dir, FMath::VRand()).GetSafeNormal();
+			Next.Add(A);
+			Next.Add((A + B) * 0.5f + Perp * FMath::FRandRange(-1.f, 1.f) * Offset);
+		}
+		Next.Add(Out.Last());
+		Out = MoveTemp(Next);
+		Offset *= 0.55f;
+	}
+}
+
+void ABlackFlashActor::AddPolyline(const TArray<FVector>& Points, float RootWidth, float Birth, float Life, bool bHotCore)
 {
 	using namespace BF;
-	const int32 Segs = 7;
-	const float Life = FMath::FRandRange(0.28f, 0.42f);
-	FVector Prev = Origin;
-	// Any two vectors perpendicular to Dir, for the zig-zag.
-	const FVector U = FVector::CrossProduct(Dir, FMath::VRand()).GetSafeNormal();
-	const FVector V = FVector::CrossProduct(Dir, U);
-	for (int32 k = 1; k <= Segs; ++k)
+	const int32 Segs = Points.Num() - 1;
+	for (int32 k = 0; k < Segs; ++k)
 	{
-		const float Along = Length * k / Segs;
-		const float Jitter = Length * 0.08f * (k < Segs ? 1.f : 0.5f);
-		const FVector Next = Origin + Dir * Along + U * FMath::FRandRange(-Jitter, Jitter) + V * FMath::FRandRange(-Jitter, Jitter);
-		const float SegBirth = Birth + k * 0.008f;
-		// Black outline, then a hot red core on top of it.
-		FPiece& Out = AddPiece(EKind::Beam, CubeMesh, SegBirth, Life, Black, 1.f, 0.92f);
-		Out.A = Prev; Out.B = Next; Out.Width = 5.f * (1.f - 0.07f * k);
-		FPiece& In = AddPiece(EKind::Beam, CubeMesh, SegBirth, Life, Red, 14.f, 1.f);
-		In.A = Prev; In.B = Next; In.Width = 1.6f * (1.f - 0.07f * k);
-		Prev = Next;
+		const float Taper = 1.f - 0.82f * (static_cast<float>(k) / FMath::Max(1, Segs - 1));
+		const float W = RootWidth * Taper;
+		const float SegBirth = Birth + k * 0.004f; // the bolt "draws" outward in a few milliseconds
+		// Black body of the bolt, wider than the glow so the red reads as an edge.
+		FPiece& Body = AddPiece(EKind::Beam, CubeMesh, SegBirth, Life, Black, 1.f, 0.95f);
+		Body.A = Points[k]; Body.B = Points[k + 1]; Body.Width = W * 2.4f;
+		FPiece& Core = AddPiece(EKind::Beam, CubeMesh, SegBirth, Life, bHotCore ? HotRed : Red, bHotCore ? 20.f : 13.f, 1.f);
+		Core.A = Points[k]; Core.B = Points[k + 1]; Core.Width = W;
+	}
+}
+
+void ABlackFlashActor::AddBolt(const FVector& Dir, float Length, float Birth, float Life, float Width)
+{
+	TArray<FVector> Main;
+	MakeJaggedLine(Origin, Origin + Dir * Length, 3, 0.16f, Main);
+	AddPolyline(Main, Width, Birth, Life, true);
+
+	// Forks: a couple of thinner, shorter branches off the main run.
+	for (int32 b = 0; b < 2; ++b)
+	{
+		const int32 From = FMath::RandRange(2, Main.Num() - 3);
+		const FVector BranchDir = (Dir + FMath::VRand() * 0.9f).GetSafeNormal();
+		TArray<FVector> Branch;
+		MakeJaggedLine(Main[From], Main[From] + BranchDir * Length * FMath::FRandRange(0.25f, 0.4f), 2, 0.2f, Branch);
+		AddPolyline(Branch, Width * 0.55f, Birth + From * 0.004f, Life * 0.85f, false);
+	}
+}
+
+void ABlackFlashActor::SpawnWave(int32 WaveIndex)
+{
+	using namespace BF;
+	const int32 Count = WaveBolts[WaveIndex];
+	for (int32 i = 0; i < Count; ++i)
+	{
+		FVector Dir = FMath::VRand();
+		if (i % 2 == 0) { Dir = (Forward + Dir * 0.7f).GetSafeNormal(); } // half of them drive along the punch
+		const float Length = FMath::FRandRange(170.f, WaveIndex == 0 ? 520.f : 380.f);
+		const float Life = (WaveIndex == 0) ? FMath::FRandRange(0.16f, 0.26f) : FMath::FRandRange(0.09f, 0.17f);
+		AddBolt(Dir, Length, Time + FMath::FRandRange(0.f, 0.012f), Life, FMath::FRandRange(1.0f, 1.7f));
 	}
 }
 
@@ -117,30 +168,47 @@ void ABlackFlashActor::Begin(const FVector& Location, const FVector& Direction)
 		return;
 	}
 	Origin = Location;
-	const FVector Fwd = Direction.GetSafeNormal();
+	Forward = Direction.GetSafeNormal();
 
-	// Distortion core + red shell.
-	AddPiece(EKind::Core, SphereMesh, 0.f, 0.55f, Black, 1.f, 0.9f);
-	AddPiece(EKind::Shell, SphereMesh, 0.f, 0.30f, Red, 7.f, 0.4f);
+	// Small dark core that punches out and collapses, with a thin red shell around it.
+	AddPiece(EKind::Core, SphereMesh, 0.f, 0.40f, Black, 1.f, 0.95f);
+	AddPiece(EKind::Shell, SphereMesh, 0.f, 0.22f, Red, 7.f, 0.35f);
 
-	// Lightning: most of it bursts along the punch, the rest radiates freely.
-	for (int32 i = 0; i < 14; ++i)
+	// Flat shockwave ring facing the camera (black body, red edge).
+	FVector CamLoc = Origin - Forward * 300.f;
+	if (const APlayerController* PC = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr)
 	{
-		FVector Dir = FMath::VRand();
-		if (i < 6) { Dir = (Fwd + Dir * 0.55f).GetSafeNormal(); }
-		AddBolt(Dir, FMath::FRandRange(220.f, 520.f), FMath::FRandRange(0.f, 0.05f));
+		FRotator CamRot;
+		PC->GetPlayerViewPoint(CamLoc, CamRot);
+	}
+	const FVector Normal = (CamLoc - Origin).GetSafeNormal();
+	FVector U = FVector::CrossProduct(Normal, FVector::UpVector).GetSafeNormal();
+	if (U.IsNearlyZero()) { U = FVector::RightVector; }
+	const FVector V = FVector::CrossProduct(Normal, U);
+	const int32 RingSegs = 28;
+	for (int32 i = 0; i < RingSegs; ++i)
+	{
+		for (int32 Layer = 0; Layer < 2; ++Layer)
+		{
+			FPiece& R = AddPiece(EKind::Ring, CubeMesh, 0.f, 0.30f, Layer == 0 ? Black : Red, Layer == 0 ? 1.f : 11.f, Layer == 0 ? 0.9f : 1.f);
+			R.Vel = U; R.Spin = V;
+			R.B = FVector(2.f * PI * i / RingSegs, 2.f * PI * (i + 1) / RingSegs, 0.f);
+			R.Width = Layer == 0 ? 7.f : 2.4f;
+		}
 	}
 
-	// Black and crimson sparks.
-	for (int32 i = 0; i < 34; ++i)
+	SpawnWave(0);
+	NextWave = 1;
+
+	// Thin streaks flying off the impact, red-hot and black.
+	for (int32 i = 0; i < 30; ++i)
 	{
-		FPiece& S = AddPiece(EKind::Spark, CubeMesh, FMath::FRandRange(0.f, 0.04f), FMath::FRandRange(0.45f, 0.8f),
-			(i % 2) ? Black : Crimson, (i % 2) ? 1.f : 9.f, 1.f);
+		const bool bRed = (i % 3) != 0;
+		FPiece& S = AddPiece(EKind::Spark, CubeMesh, FMath::FRandRange(0.f, 0.03f), FMath::FRandRange(0.28f, 0.6f),
+			bRed ? HotRed : Black, bRed ? 14.f : 1.f, 1.f);
 		S.A = Origin;
-		S.Vel = FMath::VRand() * FMath::FRandRange(400.f, 1500.f) + Fwd * 400.f;
-		S.B = FVector(FMath::FRandRange(0.f, 360.f), FMath::FRandRange(0.f, 360.f), FMath::FRandRange(0.f, 360.f));
-		S.Spin = FVector(FMath::FRandRange(-900.f, 900.f), FMath::FRandRange(-900.f, 900.f), FMath::FRandRange(-900.f, 900.f));
-		S.Width = FMath::FRandRange(6.f, 16.f);
+		S.Vel = FMath::VRand() * FMath::FRandRange(500.f, 1900.f) + Forward * 450.f;
+		S.Width = FMath::FRandRange(26.f, 80.f); // streak length
 	}
 
 	// Brief hit-stop, unless time is already being manipulated (e.g. Judgement Cut).
@@ -167,6 +235,13 @@ void ABlackFlashActor::RestoreTime()
 			}
 		}
 	}
+}
+
+void ABlackFlashActor::PlaceBeam(FPiece& P, const FVector& From, const FVector& To, float Width, float Grow) const
+{
+	const FVector Axis = (To - From) * Grow;
+	P.Comp->SetWorldLocationAndRotation(From + Axis * 0.5f, (To - From).Rotation());
+	P.Comp->SetWorldScale3D(FVector(FMath::Max(Axis.Size(), 0.5f) / 100.f, Width / 100.f, Width / 100.f));
 }
 
 void ABlackFlashActor::UpdatePiece(FPiece& P, float Real)
@@ -196,41 +271,48 @@ void ABlackFlashActor::UpdatePiece(FPiece& P, float Real)
 	{
 	case EKind::Core:
 	{
-		// Punches out fast, holds, then collapses.
-		const float D = 300.f * EaseOut(T / 0.10f) * (1.f - 0.5f * FMath::Square(K));
+		// Punches out in a few frames, then collapses to nothing.
+		const float Grow = EaseOut(T / 0.06f);
+		const float Collapse = (K < 0.35f) ? 1.f : 1.f - EaseOut((K - 0.35f) / 0.65f);
+		const float D = 170.f * Grow * Collapse;
 		P.Comp->SetWorldLocationAndRotation(Origin, FQuat::Identity);
-		P.Comp->SetWorldScale3D(FVector(D / 100.f));
-		Alpha *= (K < 0.4f) ? 1.f : 1.f - (K - 0.4f) / 0.6f;
+		P.Comp->SetWorldScale3D(FVector(FMath::Max(D, 0.1f) / 100.f));
 		break;
 	}
 	case EKind::Shell:
 	{
-		const float D = FMath::Lerp(150.f, 520.f, EaseOut(K));
+		const float D = FMath::Lerp(120.f, 480.f, EaseOut(K));
 		P.Comp->SetWorldLocationAndRotation(Origin, FQuat::Identity);
 		P.Comp->SetWorldScale3D(FVector(D / 100.f));
 		Alpha *= 1.f - K;
 		break;
 	}
+	case EKind::Ring:
+	{
+		const float R = 40.f + EaseOut(K) * 300.f;
+		const FVector A = Origin + (P.Vel * FMath::Cos(P.B.X) + P.Spin * FMath::Sin(P.B.X)) * R;
+		const FVector B = Origin + (P.Vel * FMath::Cos(P.B.Y) + P.Spin * FMath::Sin(P.B.Y)) * R;
+		PlaceBeam(P, A, B, P.Width * (1.f - K), 1.f);
+		Alpha *= 1.f - K * K;
+		break;
+	}
 	case EKind::Beam:
 	{
-		const FVector Axis = P.B - P.A;
-		const float Len = Axis.Size();
-		const float Grow = EaseOut(T / 0.03f);
-		const float Flicker = 0.75f + 0.25f * FMath::Sin(Time * 95.f + P.Birth * 400.f);
-		P.Comp->SetWorldLocationAndRotation((P.A + P.B) * 0.5f, Axis.Rotation());
-		P.Comp->SetWorldScale3D(FVector(FMath::Max(Len * Grow, 1.f) / 100.f, P.Width / 100.f, P.Width / 100.f));
-		Alpha *= (K < 0.5f) ? 1.f : 1.f - (K - 0.5f) / 0.5f;
-		Intensity *= Flicker;
+		PlaceBeam(P, P.A, P.B, P.Width, EaseOut(T / 0.025f));
+		// Electric flicker: brightness jumps around, and the bolt is gone before it can look static.
+		Intensity *= 0.55f + 0.45f * FMath::Sin(Time * 150.f + P.Seed * 37.f);
+		Alpha *= (K < 0.55f) ? 1.f : 1.f - (K - 0.55f) / 0.45f;
 		break;
 	}
 	case EKind::Spark:
 	{
-		P.Vel *= FMath::Max(0.f, 1.f - 2.f * Real);
-		P.Vel.Z -= 500.f * Real;
+		P.Vel *= FMath::Max(0.f, 1.f - 2.2f * Real);
+		P.Vel.Z -= 300.f * Real;
 		P.A += P.Vel * Real;
-		P.B += P.Spin * Real;
-		P.Comp->SetWorldLocationAndRotation(P.A, FRotator(P.B.X, P.B.Y, P.B.Z));
-		P.Comp->SetWorldScale3D(FVector(P.Width / 100.f, P.Width / 400.f, P.Width / 400.f) * 3.f * (1.f - 0.6f * K));
+		const float Speed = P.Vel.Size();
+		const float Len = P.Width * FMath::Clamp(Speed / 800.f, 0.35f, 1.4f);
+		P.Comp->SetWorldLocationAndRotation(P.A, P.Vel.Rotation());
+		P.Comp->SetWorldScale3D(FVector(Len / 100.f, 1.6f / 100.f, 1.6f / 100.f));
 		Alpha *= 1.f - K * K;
 		break;
 	}
@@ -243,6 +325,7 @@ void ABlackFlashActor::UpdatePiece(FPiece& P, float Real)
 void ABlackFlashActor::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	using namespace BF;
 
 	const float Real = FMath::Min(static_cast<float>(FApp::GetDeltaTime()), 0.1f);
 	Time += Real;
@@ -251,14 +334,36 @@ void ABlackFlashActor::Tick(float DeltaSeconds)
 	{
 		RestoreTime();
 	}
-
-	for (FPiece& P : Pieces)
+	while (NextWave < NumWaves && Time >= WaveTime[NextWave])
 	{
-		UpdatePiece(P, Real);
+		SpawnWave(NextWave++);
 	}
 
-	// Dark red screen punch that decays quickly.
-	PostProcess->BlendWeight = FMath::Exp(-Time * 6.f);
+	for (int32 i = 0; i < Pieces.Num(); ++i) // SpawnWave appends while we are not iterating
+	{
+		UpdatePiece(Pieces[i], Real);
+	}
+
+	// Screen: a single blown-out white frame, then a drop into dark red that fades over the effect.
+	FPostProcessSettings& S = PostProcess->Settings;
+	if (Time < 0.06f)
+	{
+		S.ColorGain = FVector4(3.4f, 2.6f, 2.6f, 1.f);
+		S.ColorSaturation = FVector4(0.3f, 0.3f, 0.3f, 1.f);
+		S.VignetteIntensity = 0.f;
+		S.SceneFringeIntensity = 6.f;
+		S.BloomIntensity = 9.f;
+		PostProcess->BlendWeight = 1.f;
+	}
+	else
+	{
+		S.ColorGain = FVector4(0.50f, 0.18f, 0.18f, 1.f);
+		S.ColorSaturation = FVector4(0.55f, 0.30f, 0.30f, 1.f);
+		S.VignetteIntensity = 1.8f;
+		S.SceneFringeIntensity = 3.f;
+		S.BloomIntensity = 3.f;
+		PostProcess->BlendWeight = FMath::Exp(-(Time - 0.06f) * 4.5f);
+	}
 
 	if (Time >= TotalDuration)
 	{
