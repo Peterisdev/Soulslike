@@ -102,7 +102,7 @@ private:
 
 	// Tunables (real seconds)
 	/** Delay between pressing the button and the cast, caster held still. Keep within 0.5 - 1.0 s. */
-	static constexpr float RaiseDuration = 0.8f;
+	static constexpr float RaiseDuration = 0.5f;
 	static constexpr float DrawDuration = 0.50f;
 	static constexpr float SlashDuration = 0.95f;
 	static constexpr float HoldDuration = 0.65f;
