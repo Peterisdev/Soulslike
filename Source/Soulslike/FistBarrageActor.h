@@ -70,6 +70,8 @@ private:
 		float Travel = 0.2f;
 		float Scale = 1.f;
 		float ImpactTime = 0.f;
+		float RiftSeed = 0.f;
+		float RiftRoll = 0.f;
 		bool bActive = false;
 		bool bImpacted = false;
 	};
@@ -93,9 +95,11 @@ private:
 	UPROPERTY() TObjectPtr<UStaticMesh> CubeMesh;
 	UPROPERTY() TObjectPtr<UStaticMesh> SphereMesh;
 	UPROPERTY() TObjectPtr<UStaticMesh> CylinderMesh;
+	UPROPERTY() TObjectPtr<UStaticMesh> PlaneMesh;
 	UPROPERTY() TObjectPtr<UStaticMesh> FistMesh; // scanned closed fist (SM_SpiritFistMesh), 895 triangles
 	UPROPERTY() TObjectPtr<UMaterialInterface> FxMaterial;   // translucent glow
 	UPROPERTY() TObjectPtr<UMaterialInterface> FistMaterial; // opaque armoured look
+	UPROPERTY() TObjectPtr<UMaterialInterface> RiftMaterial; // cracked-space portal (M_SpaceCrack)
 	UPROPERTY() TObjectPtr<APawn> Caster;
 	UPROPERTY() TObjectPtr<UAnimMontage> Montage;
 	UPROPERTY() TWeakObjectPtr<AActor> AimTarget;
@@ -123,12 +127,13 @@ private:
 	float MeleeDamage = 1.f;
 
 	// Tunables (seconds)
-	static constexpr float DriveDuration = 3.0f;      // capsule travel (flip + landing settle)
-	static constexpr float BarrageStart = 2.3f;       // hikite stance reached
+	static constexpr float FlipRate = 1.7f;           // animation / flip speed multiplier
+	static constexpr float DriveDuration = 3.0f;      // capsule travel in animation seconds (flip + landing settle)
+	static constexpr float BarrageStart = 1.4f;       // hikite stance reached (real seconds)
 	static constexpr float BarrageDuration = 1.6f;    // spread of the spawn times
-	static constexpr float HoverTime = 0.4f;          // fists hang in the air before they fire
+	static constexpr float HoverTime = 0.3f;          // fists hang in the air before they fire
 	static constexpr float FistSpeed = 5500.f;
-	static constexpr float FinishTime = 4.85f;
+	static constexpr float FinishTime = 4.0f;
 	static constexpr int32 NumFists = 120;
 	static constexpr int32 PoolSize = 48;
 };

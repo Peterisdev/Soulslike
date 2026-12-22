@@ -77,11 +77,13 @@ AFistBarrageActor::AFistBarrageActor()
 
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> CubeFinder(TEXT("/Engine/BasicShapes/Cube.Cube"));
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> SphereFinder(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> PlaneFinder(TEXT("/Engine/BasicShapes/Plane.Plane"));
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> CylinderFinder(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> MatFinder(TEXT("/Engine/EngineDebugMaterials/M_SimpleUnlitTranslucent.M_SimpleUnlitTranslucent"));
 	CubeMesh = CubeFinder.Object;
 	SphereMesh = SphereFinder.Object;
 	CylinderMesh = CylinderFinder.Object;
+	PlaneMesh = PlaneFinder.Object;
 	FxMaterial = MatFinder.Object;
 }
 
@@ -234,6 +236,7 @@ void AFistBarrageActor::Begin(APawn* InCaster)
 		UE_LOG(LogTemp, Warning, TEXT("FistBarrage: M_SpiritFist not found, using the glow material"));
 	}
 
+	RiftMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/FistBarrage/M_SpaceCrack.M_SpaceCrack"));
 	FistMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/FistBarrage/SM_SpiritFistMesh.SM_SpiritFistMesh"));
 	if (!FistMesh)
 	{
@@ -274,7 +277,7 @@ void AFistBarrageActor::Begin(APawn* InCaster)
 				UAnimSequence* Seq = LoadObject<UAnimSequence>(nullptr, TEXT("/Game/FistBarrage/A_FistBarrage_BackflipHikite_InPlace.A_FistBarrage_BackflipHikite_InPlace"));
 				if (Seq)
 				{
-					Montage = Anim->PlaySlotAnimationAsDynamicMontage(Seq, FName("DefaultSlot"), 0.12f, 0.35f, 1.f, 1, -1.f, 0.f);
+					Montage = Anim->PlaySlotAnimationAsDynamicMontage(Seq, FName("DefaultSlot"), 0.08f, 0.3f, FlipRate, 1, -1.f, 0.f);
 				}
 				else
 				{
@@ -292,12 +295,13 @@ void AFistBarrageActor::Begin(APawn* InCaster)
 
 void AFistBarrageActor::DriveCaster()
 {
-	if (!Caster || Time > DriveDuration + 0.1f)
+	const float AnimTime = Time * FlipRate;
+	if (!Caster || AnimTime > DriveDuration + 0.15f)
 	{
 		return;
 	}
 	float Y, Z;
-	FB::SampleRoot(FMath::Min(Time, DriveDuration), Y, Z);
+	FB::SampleRoot(FMath::Min(AnimTime, DriveDuration), Y, Z);
 	const FVector Loc = StartLocation + Facing * Y + FVector(0.f, 0.f, Z);
 	Caster->SetActorLocation(Loc, true);
 	Caster->SetActorRotation(Facing.Rotation());
@@ -408,7 +412,7 @@ AFistBarrageActor::FFist* AFistBarrageActor::CreateFist()
 	F.AccentMat = UMaterialInstanceDynamic::Create(Solid, this);
 	F.AuraMat = UMaterialInstanceDynamic::Create(FxMaterial, this);
 	F.TrailMat = UMaterialInstanceDynamic::Create(FxMaterial, this);
-	F.PortalMat = UMaterialInstanceDynamic::Create(FxMaterial, this);
+	F.PortalMat = UMaterialInstanceDynamic::Create(RiftMaterial ? RiftMaterial.Get() : FxMaterial.Get(), this);
 
 	auto Add = [&](USceneComponent* Parent, UStaticMesh* Mesh, UMaterialInstanceDynamic* Mat, const FVector& LocU, const FRotator& Rot, const FVector& ScaleU) -> UStaticMeshComponent*
 	{
@@ -450,7 +454,7 @@ AFistBarrageActor::FFist* AFistBarrageActor::CreateFist()
 		Add(F.Root, CylinderMesh, F.TrailMat, FVector(-2.35f, 0.f, 0.f), FRotator(90.f, 0.f, 0.f), FVector(0.40f, 0.40f, 2.60f));
 	}
 	F.Aura = Add(GetRootComponent(), SphereMesh, F.AuraMat, FVector::ZeroVector, FRotator::ZeroRotator, FVector(1.9f));
-	F.Portal = Add(GetRootComponent(), CylinderMesh, F.PortalMat, FVector::ZeroVector, FRotator::ZeroRotator, FVector(1.7f, 1.7f, 0.02f));
+	F.Portal = Add(GetRootComponent(), PlaneMesh ? PlaneMesh.Get() : CylinderMesh.Get(), F.PortalMat, FVector::ZeroVector, FRotator::ZeroRotator, FVector(2.4f, 2.4f, 1.f));
 
 	SetFistVisible(F, false);
 	F.Aura->SetVisibility(false);
@@ -476,6 +480,8 @@ AFistBarrageActor::FFist* AFistBarrageActor::ActivateFist(const FPlan& P)
 	}
 	F->bActive = true;
 	F->bImpacted = false;
+	F->RiftSeed = FMath::FRandRange(0.f, 50.f);
+	F->RiftRoll = FMath::FRandRange(0.f, 360.f);
 	F->Start = P.Start;
 	F->End = P.End;
 	F->Birth = P.Birth;
@@ -553,11 +559,13 @@ void AFistBarrageActor::UpdateFist(FFist& F)
 	const float PortalAlpha = FMath::Clamp(0.55f * (T < HoverTime ? 1.f : 1.f - (T - HoverTime) / 0.2f), 0.f, 0.55f);
 	if (PortalAlpha > 0.01f)
 	{
-		const float D = 1.7f * (U / 100.f) * S * (0.5f + 0.5f * EaseOut(T / 0.25f));
+		const float D = 2.4f * (U / 100.f) * S * (0.55f + 0.45f * EaseOut(T / 0.18f));
 		F.Portal->SetVisibility(true);
-		F.Portal->SetWorldLocationAndRotation(F.Start - Dir * (0.95f * U * S), FRotationMatrix::MakeFromZ(Dir).ToQuat());
-		F.Portal->SetWorldScale3D(FVector(D, D, 0.02f));
-		F.PortalMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(HotRed.R * 4.f, HotRed.G * 4.f, HotRed.B * 4.f, PortalAlpha));
+		const FQuat RiftQuat = FRotationMatrix::MakeFromZ(Dir).ToQuat() * FQuat(FVector::ZAxisVector, FMath::DegreesToRadians(F.RiftRoll));
+		F.Portal->SetWorldLocationAndRotation(F.Start - Dir * (0.95f * U * S), RiftQuat);
+		F.Portal->SetWorldScale3D(FVector(D, D, 1.f));
+		F.PortalMat->SetScalarParameterValue(TEXT("Seed"), F.RiftSeed);
+		F.PortalMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(HotRed.R * 4.f, HotRed.G * 4.f, HotRed.B * 4.f, PortalAlpha / 0.55f));
 	}
 	else
 	{
