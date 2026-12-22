@@ -19,8 +19,8 @@ class UAnimMontage;
  *           A_FistBarrage_BackflipHikite_InPlace, the capsule is moved along the same curve in code),
  *           invulnerable and without control.
  *   2.3 s   Landed in the hikite stance (both fists at the waist). The body and arms stay still while
- *           red and gold spirit fists, 3-5x the size of a real fist, fly out of the hands in one
- *           direction and spread over the area in front of the caster.
+ *           black and red spirit fists (the Black Flash palette), 3-5x the size of a real fist, fly out
+ *           from both sides of the caster in one direction and spread over the area in front of the caster.
  *   ~4.2 s  One giant spirit fist slams into the target for the heavy final hit.
  *
  * Fully procedural effects (engine primitives only). Spawned and driven by UFistBarrageSubsystem.
@@ -47,7 +47,8 @@ private:
 	{
 		float Birth = 0.f;
 		bool bRightHand = true;
-		bool bGoldBody = false;
+		bool bGoldBody = false; // alternate body shade: dark crimson instead of black
+		FVector Start = FVector::ZeroVector;
 		FVector End = FVector::ZeroVector;
 		float Speed = 4000.f;
 		float Scale = 1.f;
@@ -63,6 +64,7 @@ private:
 		UMaterialInstanceDynamic* MainMat = nullptr;
 		UMaterialInstanceDynamic* AccentMat = nullptr;
 		UMaterialInstanceDynamic* AuraMat = nullptr;
+		UMaterialInstanceDynamic* TrailMat = nullptr;
 		UMaterialInstanceDynamic* RingMat = nullptr;
 		FLinearColor MainColor = FLinearColor::White;
 		FLinearColor AccentColor = FLinearColor::White;

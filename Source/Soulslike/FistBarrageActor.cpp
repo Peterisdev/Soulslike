@@ -24,9 +24,11 @@
 
 namespace FB
 {
-	// Spirit-fist palette (values above 1 make the unlit material bloom).
-	static const FLinearColor Red(1.00f, 0.05f, 0.02f, 1.f);
-	static const FLinearColor Gold(1.00f, 0.68f, 0.10f, 1.f);
+	// Spirit-fist palette: the Black Flash scheme (black core, red lightning). Values above 1 make the unlit material bloom.
+	static const FLinearColor Black(0.f, 0.f, 0.f, 1.f);
+	static const FLinearColor Red(1.00f, 0.06f, 0.05f, 1.f);
+	static const FLinearColor HotRed(1.00f, 0.30f, 0.25f, 1.f);
+	static const FLinearColor Crimson(0.22f, 0.00f, 0.01f, 1.f);
 
 	static float EaseOut(float X) { X = FMath::Clamp(X, 0.f, 1.f); return 1.f - FMath::Cube(1.f - X); }
 
@@ -326,6 +328,12 @@ void AFistBarrageActor::StartBarrage()
 		P.Speed = FMath::FRandRange(3600.f, 4800.f);
 		P.Scale = FMath::FRandRange(0.85f, 1.25f);
 		P.Roll = FMath::FRandRange(-25.f, 25.f);
+		{
+			// Fists materialise in a line level with the caster, on both sides of the body.
+			const FVector Right = FVector::CrossProduct(FVector::UpVector, Aim);
+			const float Side = P.bRightHand ? 1.f : -1.f;
+			P.Start = Origin + Right * Side * FMath::FRandRange(90.f, 300.f) + Aim * FMath::FRandRange(-60.f, 40.f) + FVector(0.f, 0.f, FMath::FRandRange(-40.f, 150.f));
+		}
 
 		FVector End;
 		if ((i % 2) == 0 && Target)
@@ -347,23 +355,6 @@ void AFistBarrageActor::StartBarrage()
 		Plan.Add(P);
 	}
 
-	// Red and gold glow gathering at both fists.
-	for (int32 Side = 0; Side < 2; ++Side)
-	{
-		UStaticMeshComponent* C = NewObject<UStaticMeshComponent>(this);
-		C->SetStaticMesh(SphereMesh);
-		C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-		C->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
-		C->SetCastShadow(false);
-		C->SetCanEverAffectNavigation(false);
-		C->SetMobility(EComponentMobility::Movable);
-		C->SetupAttachment(GetRootComponent());
-		C->RegisterComponent();
-		UMaterialInstanceDynamic* M = UMaterialInstanceDynamic::Create(FxMaterial, this);
-		C->SetMaterial(0, M);
-		HandGlow.Add(C);
-		HandGlowMat.Add(M);
-	}
 	UE_LOG(LogTemp, Log, TEXT("FistBarrage: barrage, %d fists, distance %.0f"), Plan.Num(), TargetDist);
 }
 
@@ -379,8 +370,8 @@ AFistBarrageActor::FFist& AFistBarrageActor::SpawnFist(const FVector& Start, con
 	F.ScaleEnd = ScaleEnd;
 	F.Roll = Roll;
 	F.bFinal = bFinal;
-	F.MainColor = bGoldBody ? Gold : Red;
-	F.AccentColor = bGoldBody ? Red : Gold;
+	F.MainColor = bGoldBody ? Crimson : Black;
+	F.AccentColor = bGoldBody ? HotRed : Red;
 
 	F.Root = NewObject<USceneComponent>(this);
 	F.Root->SetupAttachment(GetRootComponent());
@@ -389,6 +380,7 @@ AFistBarrageActor::FFist& AFistBarrageActor::SpawnFist(const FVector& Start, con
 	F.MainMat = UMaterialInstanceDynamic::Create(FxMaterial, this);
 	F.AccentMat = UMaterialInstanceDynamic::Create(FxMaterial, this);
 	F.AuraMat = UMaterialInstanceDynamic::Create(FxMaterial, this);
+	F.TrailMat = UMaterialInstanceDynamic::Create(FxMaterial, this);
 
 	auto Add = [&](UStaticMesh* Mesh, UMaterialInstanceDynamic* Mat, const FVector& LocU, const FRotator& Rot, const FVector& ScaleU) -> UStaticMeshComponent*
 	{
@@ -416,7 +408,7 @@ AFistBarrageActor::FFist& AFistBarrageActor::SpawnFist(const FVector& Start, con
 		Add(SphereMesh, F.AccentMat, FVector(0.48f, -0.36f + 0.24f * i, 0.08f), FRotator::ZeroRotator, FVector(0.40f));
 	}
 	Add(SphereMesh, F.AccentMat, FVector(0.40f, 0.f, -0.30f), FRotator::ZeroRotator, FVector(0.28f, 1.0f, 0.28f));       // thumb across the fingers
-	Add(ConeMesh, F.MainMat, FVector(-1.15f, 0.f, 0.f), FRotator(90.f, 0.f, 0.f), FVector(0.8f, 0.8f, 1.8f));            // trailing wake
+	Add(CylinderMesh, F.TrailMat, FVector(-1.6f, 0.f, 0.f), FRotator(90.f, 0.f, 0.f), FVector(0.5f, 0.5f, 2.2f));        // trailing wake, constant width
 	F.Aura = Add(SphereMesh, F.AuraMat, FVector::ZeroVector, FRotator::ZeroRotator, FVector(1.5f));
 
 	if (bFinal)
@@ -440,7 +432,7 @@ AFistBarrageActor::FFist& AFistBarrageActor::SpawnFist(const FVector& Start, con
 void AFistBarrageActor::FireFinal()
 {
 	bFinalFired = true;
-	const FVector Start = (HandLocation(true) + HandLocation(false)) * 0.5f + Aim * 60.f;
+	const FVector Start = Caster->GetActorLocation() + FVector(0.f, 0.f, 260.f) - Aim * 60.f;
 	FVector End = TargetPoint;
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(FistBarrageFinal), false, Caster);
 	FHitResult Hit;
@@ -448,7 +440,7 @@ void AFistBarrageActor::FireFinal()
 	{
 		End.Z = Hit.ImpactPoint.Z + 90.f;
 	}
-	SpawnFist(Start, End, Time, FinalTravel, 0.6f, 3.4f, 0.f, true, true);
+	SpawnFist(Start, End, Time, FinalTravel, 3.4f, 3.4f, 0.f, false, true);
 	UE_LOG(LogTemp, Log, TEXT("FistBarrage: final fist"));
 }
 
@@ -509,10 +501,12 @@ void AFistBarrageActor::UpdateFist(FFist& F)
 		const FVector Pos = FMath::Lerp(F.Start, F.End, FMath::Pow(Alpha, 1.25f));
 		F.Root->SetWorldLocationAndRotation(Pos, Rot);
 		F.Root->SetWorldScale3D(FVector(Scale));
+		const float In = FMath::Clamp(T / 0.08f, 0.f, 1.f);
 		F.Aura->SetRelativeScale3D(FVector(1.5f * (U / 100.f)));
-		F.MainMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(F.MainColor.R * 4.5f, F.MainColor.G * 4.5f, F.MainColor.B * 4.5f, 0.95f));
-		F.AccentMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(F.AccentColor.R * 8.f, F.AccentColor.G * 8.f, F.AccentColor.B * 8.f, 1.f));
-		F.AuraMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(F.MainColor.R * 2.5f, F.MainColor.G * 2.5f, F.MainColor.B * 2.5f, 0.28f));
+		F.MainMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(F.MainColor.R * 4.5f, F.MainColor.G * 4.5f, F.MainColor.B * 4.5f, 0.97f * In));
+		F.AccentMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(F.AccentColor.R * 8.f, F.AccentColor.G * 8.f, F.AccentColor.B * 8.f, In));
+		F.AuraMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(Red.R * 2.5f, Red.G * 2.5f, Red.B * 2.5f, 0.28f * In));
+		F.TrailMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(Red.R * 3.f, Red.G * 3.f, Red.B * 3.f, 0.35f * In));
 		return;
 	}
 
@@ -530,7 +524,6 @@ void AFistBarrageActor::UpdateFist(FFist& F)
 		return;
 	}
 	const float Fade = 1.f - K;
-	Scale *= (1.f + 0.25f * K);
 	F.Root->SetWorldLocationAndRotation(F.End, Rot);
 	F.Root->SetWorldScale3D(FVector(Scale));
 	// The burst: the aura balloons outwards and fades, the fist itself dims.
@@ -538,7 +531,8 @@ void AFistBarrageActor::UpdateFist(FFist& F)
 	F.Aura->SetRelativeScale3D(FVector(1.5f * (1.f + Burst * EaseOut(K)) * (U / 100.f)));
 	F.MainMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(F.MainColor.R * 4.5f, F.MainColor.G * 4.5f, F.MainColor.B * 4.5f, 0.95f * Fade));
 	F.AccentMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(F.AccentColor.R * 8.f, F.AccentColor.G * 8.f, F.AccentColor.B * 8.f, Fade));
-	F.AuraMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(Gold.R * 3.f, Gold.G * 3.f, Gold.B * 3.f, 0.45f * Fade));
+	F.AuraMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(HotRed.R * 3.f, HotRed.G * 3.f, HotRed.B * 3.f, 0.45f * Fade));
+	F.TrailMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(Red.R * 3.f, Red.G * 3.f, Red.B * 3.f, 0.35f * Fade));
 
 	if (F.Ring)
 	{
@@ -564,7 +558,7 @@ void AFistBarrageActor::UpdateHandGlow()
 	const float Level = In * Out;
 	for (int32 Side = 0; Side < 2; ++Side)
 	{
-		const FLinearColor C = (Side == 0) ? Red : Gold;
+		const FLinearColor C = (Side == 0) ? Red : HotRed;
 		const float Pulse = 0.85f + 0.2f * FMath::Sin(Time * 40.f + Side * 1.7f);
 		HandGlow[Side]->SetVisibility(Level > 0.01f);
 		HandGlow[Side]->SetWorldLocation(HandLocation(Side == 0) + Aim * 12.f);
@@ -593,9 +587,8 @@ void AFistBarrageActor::Tick(float DeltaSeconds)
 		while (NextPlan < Plan.Num() && Time >= Plan[NextPlan].Birth)
 		{
 			const FPlan& P = Plan[NextPlan++];
-			const FVector Start = HandLocation(P.bRightHand) + Aim * 30.f;
-			const float Travel = FVector::Dist(Start, P.End) / P.Speed;
-			SpawnFist(Start, P.End, P.Birth, Travel, 0.4f * P.Scale, P.Scale, P.Roll, P.bGoldBody, false);
+			const float Travel = FVector::Dist(P.Start, P.End) / P.Speed;
+			SpawnFist(P.Start, P.End, P.Birth, Travel, P.Scale, P.Scale, P.Roll, P.bGoldBody, false);
 		}
 		if (!bFinalFired && Time >= FinalTime)
 		{
