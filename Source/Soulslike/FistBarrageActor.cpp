@@ -335,22 +335,9 @@ void AFistBarrageActor::StartBarrage()
 			P.Start = Origin + Right * Side * FMath::FRandRange(90.f, 300.f) + Aim * FMath::FRandRange(-60.f, 40.f) + FVector(0.f, 0.f, FMath::FRandRange(-40.f, 150.f));
 		}
 
-		FVector End;
-		if ((i % 2) == 0 && Target)
-		{
-			// Half of the fists hammer the target itself.
-			const FVector Jitter(FMath::FRandRange(-120.f, 120.f), FMath::FRandRange(-120.f, 120.f), FMath::FRandRange(-30.f, 90.f));
-			End = TargetPoint + Jitter;
-		}
-		else
-		{
-			// The rest spread over a wedge in front of the caster.
-			const float Yaw = FMath::FRandRange(-34.f, 34.f);
-			const float Dist = FMath::Clamp(TargetDist * FMath::FRandRange(0.6f, 1.3f), 500.f, 2400.f);
-			FVector Pt = Origin + FRotator(0.f, Yaw, 0.f).RotateVector(Aim) * Dist;
-			Pt.Z = GroundAt(Pt) + FMath::FRandRange(30.f, 130.f);
-			End = Pt;
-		}
+		// Every fist flies the same line, straight at the target (or straight ahead when there is none).
+		const FVector Jitter(FMath::FRandRange(-40.f, 40.f), FMath::FRandRange(-40.f, 40.f), FMath::FRandRange(-10.f, 40.f));
+		const FVector End = TargetPoint + Jitter;
 		P.End = End;
 		Plan.Add(P);
 	}
@@ -429,21 +416,6 @@ AFistBarrageActor::FFist& AFistBarrageActor::SpawnFist(const FVector& Start, con
 	return F;
 }
 
-void AFistBarrageActor::FireFinal()
-{
-	bFinalFired = true;
-	const FVector Start = Caster->GetActorLocation() + FVector(0.f, 0.f, 260.f) - Aim * 60.f;
-	FVector End = TargetPoint;
-	FCollisionQueryParams Params(SCENE_QUERY_STAT(FistBarrageFinal), false, Caster);
-	FHitResult Hit;
-	if (GetWorld()->LineTraceSingleByChannel(Hit, End + FVector(0, 0, 300), End - FVector(0, 0, 1500), ECC_WorldStatic, Params))
-	{
-		End.Z = Hit.ImpactPoint.Z + 90.f;
-	}
-	SpawnFist(Start, End, Time, FinalTravel, 3.4f, 3.4f, 0.f, false, true);
-	UE_LOG(LogTemp, Log, TEXT("FistBarrage: final fist"));
-}
-
 void AFistBarrageActor::ApplyHit(const FVector& Point, float Radius, float Damage, bool bHeavy)
 {
 	TArray<AActor*> Targets;
@@ -472,7 +444,7 @@ void AFistBarrageActor::Impact(FFist& F)
 	}
 	else
 	{
-		ApplyHit(F.End, 190.f, MeleeDamage * 0.30f, false);
+		ApplyHit(F.End, 190.f, MeleeDamage * 0.28f, false);
 	}
 }
 
@@ -503,7 +475,7 @@ void AFistBarrageActor::UpdateFist(FFist& F)
 		F.Root->SetWorldScale3D(FVector(Scale));
 		const float In = FMath::Clamp(T / 0.08f, 0.f, 1.f);
 		F.Aura->SetRelativeScale3D(FVector(1.5f * (U / 100.f)));
-		F.MainMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(F.MainColor.R * 4.5f, F.MainColor.G * 4.5f, F.MainColor.B * 4.5f, 0.97f * In));
+		F.MainMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(F.MainColor.R * 4.5f, F.MainColor.G * 4.5f, F.MainColor.B * 4.5f, 1.f * In));
 		F.AccentMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(F.AccentColor.R * 8.f, F.AccentColor.G * 8.f, F.AccentColor.B * 8.f, In));
 		F.AuraMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(Red.R * 2.5f, Red.G * 2.5f, Red.B * 2.5f, 0.28f * In));
 		F.TrailMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(Red.R * 3.f, Red.G * 3.f, Red.B * 3.f, 0.35f * In));
@@ -524,13 +496,14 @@ void AFistBarrageActor::UpdateFist(FFist& F)
 		return;
 	}
 	const float Fade = 1.f - K;
+	const float FistFade = FMath::Clamp((1.f - K) * 2.5f, 0.f, 1.f); // stays solid, then vanishes in the burst
 	F.Root->SetWorldLocationAndRotation(F.End, Rot);
 	F.Root->SetWorldScale3D(FVector(Scale));
 	// The burst: the aura balloons outwards and fades, the fist itself dims.
 	const float Burst = F.bFinal ? 7.f : 2.6f;
 	F.Aura->SetRelativeScale3D(FVector(1.5f * (1.f + Burst * EaseOut(K)) * (U / 100.f)));
-	F.MainMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(F.MainColor.R * 4.5f, F.MainColor.G * 4.5f, F.MainColor.B * 4.5f, 0.95f * Fade));
-	F.AccentMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(F.AccentColor.R * 8.f, F.AccentColor.G * 8.f, F.AccentColor.B * 8.f, Fade));
+	F.MainMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(F.MainColor.R * 4.5f, F.MainColor.G * 4.5f, F.MainColor.B * 4.5f, FistFade));
+	F.AccentMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(F.AccentColor.R * 8.f, F.AccentColor.G * 8.f, F.AccentColor.B * 8.f, FistFade));
 	F.AuraMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(HotRed.R * 3.f, HotRed.G * 3.f, HotRed.B * 3.f, 0.45f * Fade));
 	F.TrailMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(Red.R * 3.f, Red.G * 3.f, Red.B * 3.f, 0.35f * Fade));
 
@@ -589,10 +562,6 @@ void AFistBarrageActor::Tick(float DeltaSeconds)
 			const FPlan& P = Plan[NextPlan++];
 			const float Travel = FVector::Dist(P.Start, P.End) / P.Speed;
 			SpawnFist(P.Start, P.End, P.Birth, Travel, P.Scale, P.Scale, P.Roll, P.bGoldBody, false);
-		}
-		if (!bFinalFired && Time >= FinalTime)
-		{
-			FireFinal();
 		}
 		UpdateHandGlow();
 	}
