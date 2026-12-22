@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 #include "CoreMinimal.h"
 #include "Subsystems/WorldSubsystem.h"
@@ -19,7 +19,7 @@ class ACharacter;
  * The Blueprint's own Space handling (jump on the ground, flight on a mid-air press) is detached from the
  * key at runtime, and this subsystem drives the same jump and the same flight component instead.
  *
- * Console variables: jump.FlightHold (seconds to hold), jump.Enabled (0 = original behaviour)
+ * Console variables: jump.FlightHold (seconds to hold), jump.ZVelocity (420), jump.Gravity (1), jump.Enabled (0 = original behaviour)
  */
 UCLASS()
 class UJumpFlightSubsystem : public UTickableWorldSubsystem
@@ -46,6 +46,7 @@ private:
 	UPROPERTY() TObjectPtr<UInputComponent> BoundInput;
 	UPROPERTY() TWeakObjectPtr<APlayerController> BoundController;
 
+	TWeakObjectPtr<ACharacter> TunedPawn;
 	bool bHeld = false;
 	bool bSwallowRelease = false; // the press already did something else (left flight mode)
 	bool bFlightStarted = false;

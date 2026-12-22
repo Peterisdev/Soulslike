@@ -1,4 +1,4 @@
-﻿#include "JumpFlightSubsystem.h"
+#include "JumpFlightSubsystem.h"
 #include "Components/InputComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
@@ -14,6 +14,11 @@ static TAutoConsoleVariable<int32> CVarJumpEnabled(TEXT("jump.Enabled"), 1,
 	TEXT("1 = tap Space jumps, hold Space flies. 0 = original Blueprint behaviour (press in mid-air = flight)."), ECVF_Default);
 static TAutoConsoleVariable<float> CVarFlightHold(TEXT("jump.FlightHold"), 0.35f,
 	TEXT("Seconds Space must be held to switch to flight mode."), ECVF_Default);
+
+static TAutoConsoleVariable<float> CVarJumpZ(TEXT("jump.ZVelocity"), 420.f,
+	TEXT("Jump launch speed of a normal jump (engine default 420)."), ECVF_Default);
+static TAutoConsoleVariable<float> CVarGravity(TEXT("jump.Gravity"), 1.f,
+	TEXT("Gravity scale on the ground and in a normal jump or fall (engine default 1)."), ECVF_Default);
 
 namespace
 {
@@ -182,6 +187,30 @@ void UJumpFlightSubsystem::Tick(float DeltaTime)
 		}
 	}
 
+	// Normal jump feel: engine-default launch speed and gravity, a fixed jump height (holding the key for
+	// flight must not stretch the jump), and untouched flight/landing.
+	if (bEnabled)
+	{
+		if (ACharacter* Ch = GetCharacter())
+		{
+			if (UCharacterMovementComponent* Move = Ch->GetCharacterMovement())
+			{
+				if (Ch != TunedPawn.Get())
+				{
+					TunedPawn = Ch;
+					UE_LOG(LogTemp, Log, TEXT("JumpFlight: movement was JumpZ %.0f, gravity %.2f, hold %.2f, air control %.2f"),
+						Move->JumpZVelocity, Move->GravityScale, Ch->JumpMaxHoldTime, Move->AirControl);
+				}
+				Move->JumpZVelocity = CVarJumpZ.GetValueOnGameThread();
+				Ch->JumpMaxHoldTime = 0.f;
+				Ch->JumpMaxCount = 1;
+				if (Move->MovementMode != MOVE_Flying && Move->MovementMode != MOVE_None && !IsLanding(GetFlightComponent(Ch)))
+				{
+					Move->GravityScale = CVarGravity.GetValueOnGameThread();
+				}
+			}
+		}
+	}
 	// Holding the key long enough turns the jump into flight mode.
 	if (bHeld && !bFlightStarted && bEnabled)
 	{
