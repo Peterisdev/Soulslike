@@ -357,7 +357,7 @@ void AFistBarrageActor::StartBarrage()
 		const float K = static_cast<float>(i) / NumFists;
 		P.Birth = BarrageStart + BarrageDuration * FMath::Pow(K, 0.9f);
 		P.bAlt = (FMath::RandRange(0, 2) == 0);
-		P.Scale = FMath::FRandRange(0.9f, 1.4f);
+		P.Scale = FMath::FRandRange(0.72f, 1.12f); // 1/5 smaller than before
 
 		// Ranks of fists hang in the air level with the caster, on both sides of the body and a little behind it.
 		const float Side = (i % 2 == 0) ? 1.f : -1.f;
@@ -469,12 +469,12 @@ AFistBarrageActor::FFist* AFistBarrageActor::ActivateFist(const FPlan& P)
 	F->Travel = FMath::Max(FVector::Dist(P.Start, P.End) / FistSpeed, 0.05f);
 
 	// Black armour with red light, some of them dark crimson.
-	const FLinearColor Base = P.bAlt ? FLinearColor(0.10f, 0.f, 0.004f) : FLinearColor(0.012f, 0.006f, 0.006f);
-	const FLinearColor Glow = P.bAlt ? FLinearColor(Red.R * 0.8f, 0.f, 0.02f) : FLinearColor(Red.R * 0.6f, Red.G * 0.6f, Red.B * 0.6f);
+	const FLinearColor Base = P.bAlt ? FLinearColor(0.045f, 0.f, 0.002f) : FLinearColor(0.004f, 0.002f, 0.002f);
+	const FLinearColor Glow = P.bAlt ? FLinearColor(Red.R * 0.35f, 0.f, 0.01f) : FLinearColor(Red.R * 0.25f, Red.G * 0.25f, Red.B * 0.25f);
 	F->MainMat->SetVectorParameterValue(TEXT("Base"), Base);
 	F->MainMat->SetVectorParameterValue(TEXT("Glow"), Glow);
 	F->MainMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(Base.R * 4.f, Base.G * 4.f, Base.B * 4.f, 1.f)); // fallback material
-	const FLinearColor AccentGlow(HotRed.R * 3.f, HotRed.G * 3.f, HotRed.B * 3.f);
+	const FLinearColor AccentGlow(HotRed.R * 1.6f, HotRed.G * 1.6f, HotRed.B * 1.6f);
 	F->AccentMat->SetVectorParameterValue(TEXT("Base"), FLinearColor(0.02f, 0.f, 0.f));
 	F->AccentMat->SetVectorParameterValue(TEXT("Glow"), AccentGlow);
 	F->AccentMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(Red.R * 8.f, Red.G * 8.f, Red.B * 8.f, 1.f));
@@ -533,7 +533,7 @@ void AFistBarrageActor::UpdateFist(FFist& F)
 	F.Root->SetWorldScale3D(FVector(S));
 	F.Aura->SetWorldLocation(Pos);
 	F.Aura->SetWorldScale3D(FVector(1.9f * (U / 100.f) * S));
-	F.AuraMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(Red.R * 2.5f, Red.G * 2.5f, Red.B * 2.5f, FlightT > 0.f ? 0.20f : 0.12f));
+	F.AuraMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(Red.R * 1.6f, Red.G * 1.6f, Red.B * 1.6f, FlightT > 0.f ? 0.12f : 0.08f));
 
 	// Ripple left at the spawn point: opens, holds while the fist hovers, closes when it fires.
 	const float PortalAlpha = FMath::Clamp(0.55f * (T < HoverTime ? 1.f : 1.f - (T - HoverTime) / 0.2f), 0.f, 0.55f);
