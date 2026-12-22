@@ -451,7 +451,7 @@ AFistBarrageActor::FFist* AFistBarrageActor::CreateFist()
 	{
 		// The real closed-fist model: knuckles point along +X, about 73 x 60 x 60 cm at scale 1.
 		Add(F.Root, FistMesh, F.MainMat, FVector::ZeroVector, FRotator::ZeroRotator, FVector(100.f / U));
-		Add(F.Root, CylinderMesh, F.TrailMat, FVector(-1.55f, 0.f, 0.f), FRotator(90.f, 0.f, 0.f), FVector(0.45f, 0.45f, 2.2f)); // spirit forearm, constant size
+		Add(F.Root, CylinderMesh, F.TrailMat, FVector(-1.25f, 0.f, 0.f), FRotator(90.f, 0.f, 0.f), FVector(0.45f, 0.45f, 1.2f)); // spirit forearm, constant size
 	}
 	else
 	{
@@ -468,7 +468,7 @@ AFistBarrageActor::FFist* AFistBarrageActor::CreateFist()
 		Add(F.Root, CylinderMesh, F.TrailMat, FVector(-2.35f, 0.f, 0.f), FRotator(90.f, 0.f, 0.f), FVector(0.40f, 0.40f, 2.60f));
 	}
 	F.Aura = Add(GetRootComponent(), SphereMesh, F.AuraMat, FVector::ZeroVector, FRotator::ZeroRotator, FVector(1.9f));
-	F.Portal = Add(GetRootComponent(), PlaneMesh ? PlaneMesh.Get() : CylinderMesh.Get(), F.PortalMat, FVector::ZeroVector, FRotator::ZeroRotator, FVector(2.4f, 2.4f, 1.f));
+	F.Portal = Add(GetRootComponent(), PlaneMesh ? PlaneMesh.Get() : CylinderMesh.Get(), F.PortalMat, FVector::ZeroVector, FRotator::ZeroRotator, FVector(1.7f, 1.7f, 1.f));
 
 	SetFistVisible(F, false);
 	F.Aura->SetVisibility(false);
@@ -573,7 +573,7 @@ void AFistBarrageActor::UpdateFist(FFist& F)
 	const float PortalAlpha = FMath::Clamp(0.55f * (T < HoverTime ? 1.f : 1.f - (T - HoverTime) / 0.2f), 0.f, 0.55f);
 	if (PortalAlpha > 0.01f)
 	{
-		const float D = 2.4f * (U / 100.f) * S * (0.55f + 0.45f * EaseOut(T / 0.18f));
+		const float D = 1.7f * (U / 100.f) * S * (0.55f + 0.45f * EaseOut(T / 0.18f));
 		F.Portal->SetVisibility(true);
 		const FQuat RiftQuat = FRotationMatrix::MakeFromZ(Dir).ToQuat() * FQuat(FVector::ZAxisVector, FMath::DegreesToRadians(F.RiftRoll));
 		F.Portal->SetWorldLocationAndRotation(F.Start - Dir * (0.95f * U * S), RiftQuat);
