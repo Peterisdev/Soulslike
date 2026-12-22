@@ -8,6 +8,7 @@
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformTime.h"
 #include "InputCoreTypes.h"
+#include "Misc/App.h"
 #include "UObject/UnrealType.h"
 
 static TAutoConsoleVariable<int32> CVarJumpEnabled(TEXT("jump.Enabled"), 1,
@@ -20,9 +21,13 @@ static TAutoConsoleVariable<float> CVarJumpZ(TEXT("jump.ZVelocity"), 420.f,
 static TAutoConsoleVariable<float> CVarGravity(TEXT("jump.Gravity"), 1.f,
 	TEXT("Gravity scale on the ground and in a normal jump or fall (engine default 1)."), ECVF_Default);
 
+static TAutoConsoleVariable<float> CVarSprintSpeed(TEXT("sprint.Speed"), 650.f,
+	TEXT("Ground sprint speed while Shift is held (walk speed is left as the character has it)."), ECVF_Default);
+
 namespace
 {
 	const FName JumpAction(TEXT("Jump"));
+	const FName SprintAction(TEXT("Sprint"));
 }
 
 bool UJumpFlightSubsystem::ShouldCreateSubsystem(UObject* Outer) const
@@ -110,6 +115,7 @@ void UJumpFlightSubsystem::RestoreJumpMapping()
 	if (bMappingRemoved && BoundController.IsValid() && BoundController->PlayerInput)
 	{
 		BoundController->PlayerInput->AddActionMapping(FInputActionKeyMapping(JumpAction, EKeys::SpaceBar));
+		BoundController->PlayerInput->AddActionMapping(FInputActionKeyMapping(SprintAction, EKeys::LeftShift));
 		bMappingRemoved = false;
 	}
 }
@@ -150,6 +156,52 @@ void UJumpFlightSubsystem::OnReleased()
 	}
 }
 
+void UJumpFlightSubsystem::SetFlightSprint(ACharacter* Ch, bool bOn) const
+{
+	UObject* Comp = GetFlightComponent(Ch);
+	if (!Comp) { return; }
+	if (FBoolProperty* Btn = CastField<FBoolProperty>(Ch->GetClass()->FindPropertyByName(TEXT("IsSprintBtnPressed"))))
+	{
+		Btn->SetPropertyValue_InContainer(Ch, bOn);
+	}
+	if (UFunction* Fn = Comp->FindFunction(TEXT("SetSprintEvent")))
+	{
+		TArray<uint8> Params;
+		Params.SetNumZeroed(Fn->ParmsSize);
+		for (TFieldIterator<FBoolProperty> It(Fn); It; ++It)
+		{
+			if (!It->HasAnyPropertyFlags(CPF_OutParm | CPF_ReturnParm))
+			{
+				It->SetPropertyValue_InContainer(Params.GetData(), bOn);
+				break;
+			}
+		}
+		Comp->ProcessEvent(Fn, Params.GetData());
+	}
+}
+
+void UJumpFlightSubsystem::OnSprintPressed()
+{
+	ACharacter* Ch = GetCharacter();
+	if (!Ch || CVarJumpEnabled.GetValueOnGameThread() == 0) { return; }
+	bSprintHeld = true;
+	if (IsFlying(Ch))
+	{
+		bFlightSprint = true;
+		SetFlightSprint(Ch, true);
+	}
+}
+
+void UJumpFlightSubsystem::OnSprintReleased()
+{
+	bSprintHeld = false;
+	if (bFlightSprint)
+	{
+		bFlightSprint = false;
+		if (ACharacter* Ch = GetCharacter()) { SetFlightSprint(Ch, false); }
+	}
+}
+
 void UJumpFlightSubsystem::Tick(float DeltaTime)
 {
 	APlayerController* PC = GetWorld()->GetFirstPlayerController();
@@ -169,6 +221,12 @@ void UJumpFlightSubsystem::Tick(float DeltaTime)
 			FInputKeyBinding& Up = BoundInput->BindKey(Key, IE_Released, this, &UJumpFlightSubsystem::OnReleased);
 			Up.bConsumeInput = true;
 		}
+		for (const FKey& Key : { EKeys::LeftShift, EKeys::Gamepad_LeftThumbstick })
+		{
+			BoundInput->BindKey(Key, IE_Pressed, this, &UJumpFlightSubsystem::OnSprintPressed).bConsumeInput = true;
+			BoundInput->BindKey(Key, IE_Released, this, &UJumpFlightSubsystem::OnSprintReleased).bConsumeInput = true;
+		}
+		bSprintMappingRemoved = false;
 		PC->PushInputComponent(BoundInput);
 		BoundController = PC;
 	}
@@ -179,6 +237,7 @@ void UJumpFlightSubsystem::Tick(float DeltaTime)
 		if (bEnabled && !bMappingRemoved)
 		{
 			PC->PlayerInput->RemoveActionMapping(FInputActionKeyMapping(JumpAction, EKeys::SpaceBar));
+			PC->PlayerInput->RemoveActionMapping(FInputActionKeyMapping(SprintAction, EKeys::LeftShift));
 			bMappingRemoved = true;
 		}
 		else if (!bEnabled && bMappingRemoved)
@@ -200,11 +259,24 @@ void UJumpFlightSubsystem::Tick(float DeltaTime)
 					TunedPawn = Ch;
 					UE_LOG(LogTemp, Log, TEXT("JumpFlight: movement was JumpZ %.0f, gravity %.2f, hold %.2f, air control %.2f"),
 						Move->JumpZVelocity, Move->GravityScale, Ch->JumpMaxHoldTime, Move->AirControl);
+				UE_LOG(LogTemp, Log, TEXT("JumpFlight: ground speed %.0f, accel %.0f, braking %.0f, friction %.1f, brakeFriction %.1f, rotRate %.0f"),
+						Move->MaxWalkSpeed, Move->MaxAcceleration, Move->BrakingDecelerationWalking, Move->GroundFriction, Move->BrakingFriction, Move->RotationRate.Yaw);
 				}
 				Move->JumpZVelocity = CVarJumpZ.GetValueOnGameThread();
 				Ch->JumpMaxHoldTime = 0.f;
 				Ch->JumpMaxCount = 1;
-				if (Move->MovementMode != MOVE_Flying && Move->MovementMode != MOVE_None && !IsLanding(GetFlightComponent(Ch)))
+				// Ground sprint: just a smooth walk speed change (the flight Blueprint is no longer involved).
+				if (Move->MovementMode == MOVE_Walking || Move->MovementMode == MOVE_Falling)
+				{
+					if (BaseWalkSpeed <= 0.f || Ch != TunedPawn.Get()) { BaseWalkSpeed = Move->MaxWalkSpeed; }
+					if (bFlightSprint)
+					{
+						bFlightSprint = false;
+						SetFlightSprint(Ch, false); // flight ended while Shift was held
+					}
+					const float Target = bSprintHeld ? CVarSprintSpeed.GetValueOnGameThread() : BaseWalkSpeed;
+					Move->MaxWalkSpeed = FMath::FInterpConstantTo(Move->MaxWalkSpeed, Target, FApp::GetDeltaTime(), 900.f);
+				}				if (Move->MovementMode != MOVE_Flying && Move->MovementMode != MOVE_None && !IsLanding(GetFlightComponent(Ch)))
 				{
 					Move->GravityScale = CVarGravity.GetValueOnGameThread();
 				}
