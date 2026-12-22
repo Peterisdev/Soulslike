@@ -24,16 +24,14 @@
 
 namespace FB
 {
-	// Spirit-fist palette: the Black Flash scheme (black core, red lightning). Values above 1 make the unlit material bloom.
-	static const FLinearColor Black(0.f, 0.f, 0.f, 1.f);
+	// Spirit-fist palette: the Black Flash scheme (black core, red lightning).
 	static const FLinearColor Red(1.00f, 0.06f, 0.05f, 1.f);
 	static const FLinearColor HotRed(1.00f, 0.30f, 0.25f, 1.f);
-	static const FLinearColor Crimson(0.22f, 0.00f, 0.01f, 1.f);
 
 	static float EaseOut(float X) { X = FMath::Clamp(X, 0.f, 1.f); return 1.f - FMath::Cube(1.f - X); }
 
-	/** Size of one real fist is about 14 cm; spirit fists are 3-5x that. One "unit" below = 50 cm. */
-	static constexpr float U = 50.f;
+	/** A real fist is about 14 cm; one spirit-fist "unit" is 60 cm, so fists come out 3-5x bigger. */
+	static constexpr float U = 60.f;
 
 	// Root motion of the backflip animation (cm, relative to the start), one value per frame at 30 fps.
 	// Forward is negative: the caster travels straight backwards. Extracted from A_FistBarrage_BackflipHikite.
@@ -78,12 +76,10 @@ AFistBarrageActor::AFistBarrageActor()
 	SetRootComponent(Root);
 
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> CubeFinder(TEXT("/Engine/BasicShapes/Cube.Cube"));
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> ConeFinder(TEXT("/Engine/BasicShapes/Cone.Cone"));
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> SphereFinder(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> CylinderFinder(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> MatFinder(TEXT("/Engine/EngineDebugMaterials/M_SimpleUnlitTranslucent.M_SimpleUnlitTranslucent"));
 	CubeMesh = CubeFinder.Object;
-	ConeMesh = ConeFinder.Object;
 	SphereMesh = SphereFinder.Object;
 	CylinderMesh = CylinderFinder.Object;
 	FxMaterial = MatFinder.Object;
@@ -140,7 +136,7 @@ void AFistBarrageActor::ThawCaster()
 // Targets
 // ---------------------------------------------------------------------------------------------
 
-void AFistBarrageActor::GatherTargets(const FVector& Point, float Radius, TArray<AActor*>& Out) const
+void AFistBarrageActor::CollectTargets(TArray<AActor*>& Out) const
 {
 	for (TActorIterator<AActor> It(GetWorld()); It; ++It)
 	{
@@ -153,13 +149,7 @@ void AFistBarrageActor::GatherTargets(const FVector& Point, float Radius, TArray
 		const bool bEnemy = Pawn && !Pawn->IsPlayerControlled();
 		const FString ClassName = Actor->GetClass()->GetName();
 		const bool bProp = !Pawn && (ClassName.StartsWith(TEXT("BP_Combat_Dummy")) || ClassName.StartsWith(TEXT("BP_Combat_DamageableBox")));
-		if (!bEnemy && !bProp)
-		{
-			continue;
-		}
-		const FBox Box = Actor->GetComponentsBoundingBox();
-		const float DistSq = Box.IsValid ? Box.ComputeSquaredDistanceToPoint(Point) : FVector::DistSquared(Actor->GetActorLocation(), Point);
-		if (DistSq <= FMath::Square(Radius))
+		if (bEnemy || bProp)
 		{
 			Out.Add(Actor);
 		}
@@ -181,13 +171,14 @@ AActor* AFistBarrageActor::PickTarget() const
 	{
 		CamForward = FRotator(0.f, PC->GetControlRotation().Yaw, 0.f).Vector();
 	}
-	TArray<AActor*> Nearby;
-	GatherTargets(Caster->GetActorLocation(), 2500.f, Nearby);
+	TArray<AActor*> All;
+	CollectTargets(All);
 	AActor* Best = nullptr;
 	float BestScore = TNumericLimits<float>::Max();
-	for (AActor* A : Nearby)
+	for (AActor* A : All)
 	{
 		const FVector D = A->GetActorLocation() - Caster->GetActorLocation();
+		if (D.Size() > 2500.f) { continue; }
 		const float Facing2D = FVector::DotProduct(D.GetSafeNormal2D(), CamForward);
 		if (Facing2D < 0.4f) { continue; }
 		const float Score = D.Size() / Facing2D;
@@ -196,20 +187,31 @@ AActor* AFistBarrageActor::PickTarget() const
 	return Best;
 }
 
-FVector AFistBarrageActor::HandLocation(bool bRight) const
+void AFistBarrageActor::ApplyHit(const FVector& Point, float Radius, float Damage)
 {
-	if (const ACharacter* Ch = Cast<ACharacter>(Caster))
+	if (Time - CacheTime > 0.25f)
 	{
-		if (const USkeletalMeshComponent* Mesh = Ch->GetMesh())
+		CacheTime = Time;
+		TArray<AActor*> All;
+		CollectTargets(All);
+		TargetCache.Reset();
+		for (AActor* A : All) { TargetCache.Add(A); }
+	}
+	AController* CauserController = CasterPC.Get();
+	for (const TWeakObjectPtr<AActor>& Weak : TargetCache)
+	{
+		AActor* A = Weak.Get();
+		if (!A || !A->CanBeDamaged())
 		{
-			const FName Bone = bRight ? FName(TEXT("hand_r")) : FName(TEXT("hand_l"));
-			if (Mesh->DoesSocketExist(Bone))
-			{
-				return Mesh->GetSocketLocation(Bone);
-			}
+			continue;
+		}
+		const FBox Box = A->GetComponentsBoundingBox();
+		const float DistSq = Box.IsValid ? Box.ComputeSquaredDistanceToPoint(Point) : FVector::DistSquared(A->GetActorLocation(), Point);
+		if (DistSq <= FMath::Square(Radius))
+		{
+			UGameplayStatics::ApplyDamage(A, Damage, CauserController, Caster, UFistBarrageDamageType::StaticClass());
 		}
 	}
-	return Caster->GetActorLocation() + Facing * 40.f + FVector(0.f, 0.f, 10.f);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -224,6 +226,12 @@ void AFistBarrageActor::Begin(APawn* InCaster)
 	{
 		Destroy();
 		return;
+	}
+
+	FistMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/FistBarrage/M_SpiritFist.M_SpiritFist"));
+	if (!FistMaterial)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("FistBarrage: M_SpiritFist not found, using the glow material"));
 	}
 
 	StartLocation = Caster->GetActorLocation();
@@ -306,7 +314,32 @@ void AFistBarrageActor::StartBarrage()
 		Aim = Facing;
 		TargetPoint = Origin + Aim * 900.f;
 	}
-	const float TargetDist = FMath::Clamp(FVector::Dist2D(Origin, TargetPoint), 500.f, 2200.f);
+	const FVector Right = FVector::CrossProduct(FVector::UpVector, Aim);
+	const float BaseDepth = FMath::Max(FVector::DotProduct(TargetPoint - Origin, Aim), 300.f);
+
+	// The strip to cover: everything standing near the target, side by side (3 to 5 m wide).
+	float MinLat = 0.f, MaxLat = 0.f;
+	{
+		TArray<AActor*> All;
+		CollectTargets(All);
+		bool bFirst = true;
+		for (AActor* A : All)
+		{
+			const FVector D = A->GetActorLocation() - Origin;
+			if (FMath::Abs(FVector::DotProduct(D, Aim) - BaseDepth) > 700.f) { continue; }
+			const float Lat = FVector::DotProduct(D, Right);
+			if (FMath::Abs(Lat - FVector::DotProduct(TargetPoint - Origin, Right)) > 450.f) { continue; }
+			MinLat = bFirst ? Lat : FMath::Min(MinLat, Lat);
+			MaxLat = bFirst ? Lat : FMath::Max(MaxLat, Lat);
+			bFirst = false;
+		}
+		if (bFirst)
+		{
+			MinLat = MaxLat = FVector::DotProduct(TargetPoint - Origin, Right);
+		}
+	}
+	const float CenterLat = (MinLat + MaxLat) * 0.5f;
+	const float HalfWidth = FMath::Clamp((MaxLat - MinLat) * 0.5f + 130.f, 160.f, 250.f);
 
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(FistBarrageGround), false, Caster);
 	auto GroundAt = [&](const FVector& P)
@@ -322,54 +355,56 @@ void AFistBarrageActor::StartBarrage()
 	{
 		FPlan P;
 		const float K = static_cast<float>(i) / NumFists;
-		P.Birth = BarrageStart + BarrageDuration * FMath::Pow(K, 0.85f); // the flurry speeds up
-		P.bRightHand = (i % 2) == 0;
-		P.bGoldBody = ((i / 2) % 2) == 1;
-		P.Speed = FMath::FRandRange(3600.f, 4800.f);
-		P.Scale = FMath::FRandRange(0.85f, 1.25f);
-		P.Roll = FMath::FRandRange(-25.f, 25.f);
-		{
-			// Fists materialise in a line level with the caster, on both sides of the body.
-			const FVector Right = FVector::CrossProduct(FVector::UpVector, Aim);
-			const float Side = P.bRightHand ? 1.f : -1.f;
-			P.Start = Origin + Right * Side * FMath::FRandRange(90.f, 300.f) + Aim * FMath::FRandRange(-60.f, 40.f) + FVector(0.f, 0.f, FMath::FRandRange(-40.f, 150.f));
-		}
+		P.Birth = BarrageStart + BarrageDuration * FMath::Pow(K, 0.9f);
+		P.bAlt = (FMath::RandRange(0, 2) == 0);
+		P.Scale = FMath::FRandRange(0.9f, 1.4f);
 
-		// Every fist flies the same line, straight at the target (or straight ahead when there is none).
-		const FVector Jitter(FMath::FRandRange(-40.f, 40.f), FMath::FRandRange(-40.f, 40.f), FMath::FRandRange(-10.f, 40.f));
-		const FVector End = TargetPoint + Jitter;
-		P.End = End;
+		// Ranks of fists hang in the air level with the caster, on both sides of the body and a little behind it.
+		const float Side = (i % 2 == 0) ? 1.f : -1.f;
+		P.Start = Origin + Right * Side * FMath::FRandRange(90.f, 480.f) + Aim * FMath::FRandRange(-130.f, 40.f) + FVector(0.f, 0.f, FMath::FRandRange(-10.f, 400.f));
+
+		// Each one fires dead straight at a point somewhere in the strip.
+		const float Lat = FMath::FRandRange(CenterLat - HalfWidth, CenterLat + HalfWidth);
+		const float Depth = BaseDepth + FMath::FRandRange(-110.f, 110.f);
+		FVector Pt = Origin + Aim * Depth + Right * Lat;
+		Pt.Z = GroundAt(Pt) + FMath::FRandRange(20.f, 170.f);
+		P.End = Pt;
 		Plan.Add(P);
 	}
-
-	UE_LOG(LogTemp, Log, TEXT("FistBarrage: barrage, %d fists, distance %.0f"), Plan.Num(), TargetDist);
+	UE_LOG(LogTemp, Log, TEXT("FistBarrage: barrage, %d fists, strip %.0f cm wide"), Plan.Num(), HalfWidth * 2.f);
 }
 
-AFistBarrageActor::FFist& AFistBarrageActor::SpawnFist(const FVector& Start, const FVector& End, float Birth, float Travel, float ScaleStart, float ScaleEnd, float Roll, bool bGoldBody, bool bFinal)
+// ---------------------------------------------------------------------------------------------
+// Spirit fists
+// ---------------------------------------------------------------------------------------------
+
+void AFistBarrageActor::SetFistVisible(FFist& F, bool bVisible)
+{
+	if (F.Root)
+	{
+		F.Root->SetVisibility(bVisible, true);
+	}
+}
+
+AFistBarrageActor::FFist* AFistBarrageActor::CreateFist()
 {
 	using namespace FB;
-	FFist& F = Fists.AddDefaulted_GetRef();
-	F.Start = Start;
-	F.End = End;
-	F.Birth = Birth;
-	F.Travel = FMath::Max(Travel, 0.1f);
-	F.ScaleStart = ScaleStart;
-	F.ScaleEnd = ScaleEnd;
-	F.Roll = Roll;
-	F.bFinal = bFinal;
-	F.MainColor = bGoldBody ? Crimson : Black;
-	F.AccentColor = bGoldBody ? HotRed : Red;
+	Pool.Add(MakeUnique<FFist>());
+	FFist& F = *Pool.Last();
 
 	F.Root = NewObject<USceneComponent>(this);
+	F.Root->SetMobility(EComponentMobility::Movable);
 	F.Root->SetupAttachment(GetRootComponent());
 	F.Root->RegisterComponent();
 
-	F.MainMat = UMaterialInstanceDynamic::Create(FxMaterial, this);
-	F.AccentMat = UMaterialInstanceDynamic::Create(FxMaterial, this);
+	UMaterialInterface* Solid = FistMaterial ? FistMaterial.Get() : FxMaterial.Get();
+	F.MainMat = UMaterialInstanceDynamic::Create(Solid, this);
+	F.AccentMat = UMaterialInstanceDynamic::Create(Solid, this);
 	F.AuraMat = UMaterialInstanceDynamic::Create(FxMaterial, this);
 	F.TrailMat = UMaterialInstanceDynamic::Create(FxMaterial, this);
+	F.PortalMat = UMaterialInstanceDynamic::Create(FxMaterial, this);
 
-	auto Add = [&](UStaticMesh* Mesh, UMaterialInstanceDynamic* Mat, const FVector& LocU, const FRotator& Rot, const FVector& ScaleU) -> UStaticMeshComponent*
+	auto Add = [&](USceneComponent* Parent, UStaticMesh* Mesh, UMaterialInstanceDynamic* Mat, const FVector& LocU, const FRotator& Rot, const FVector& ScaleU) -> UStaticMeshComponent*
 	{
 		UStaticMeshComponent* C = NewObject<UStaticMeshComponent>(this);
 		C->SetStaticMesh(Mesh);
@@ -380,7 +415,7 @@ AFistBarrageActor::FFist& AFistBarrageActor::SpawnFist(const FVector& Start, con
 		C->bAffectDynamicIndirectLighting = false;
 		C->SetCanEverAffectNavigation(false);
 		C->SetMobility(EComponentMobility::Movable);
-		C->SetupAttachment(F.Root);
+		C->SetupAttachment(Parent);
 		C->RegisterComponent();
 		C->SetRelativeLocationAndRotation(LocU * U, Rot);
 		C->SetRelativeScale3D(ScaleU * (U / 100.f)); // engine primitives are 100 units; ScaleU is in fist units
@@ -388,155 +423,136 @@ AFistBarrageActor::FFist& AFistBarrageActor::SpawnFist(const FVector& Start, con
 		return C;
 	};
 
-	// X = direction of travel, Y = right, Z = up. Fist is about 1 unit (50 cm) across.
-	Add(SphereMesh, F.MainMat, FVector(0.f, 0.f, 0.f), FRotator::ZeroRotator, FVector(1.0f, 1.1f, 0.95f));            // back of the fist
-	for (int32 i = 0; i < 4; ++i)                                                                                         // four knuckles
+	// An armoured fist, X = direction of travel, Y = right, Z = up. About 1 unit (60 cm) across.
+	Add(F.Root, CubeMesh, F.MainMat, FVector(-0.05f, 0.f, 0.f), FRotator::ZeroRotator, FVector(0.85f, 1.05f, 0.60f));            // back of the hand: a hard slab
+	Add(F.Root, CylinderMesh, F.MainMat, FVector(-0.80f, 0.f, 0.f), FRotator(90.f, 0.f, 0.f), FVector(0.55f, 0.55f, 0.90f));     // armoured wrist
+	for (int32 i = 0; i < 4; ++i)
 	{
-		Add(SphereMesh, F.AccentMat, FVector(0.48f, -0.36f + 0.24f * i, 0.08f), FRotator::ZeroRotator, FVector(0.40f));
+		const float Y = -0.375f + 0.25f * i;
+		Add(F.Root, SphereMesh, F.AccentMat, FVector(0.42f, Y, 0.20f), FRotator::ZeroRotator, FVector(0.36f));                    // knuckle
+		Add(F.Root, CylinderMesh, F.MainMat, FVector(0.55f, Y, -0.02f), FRotator::ZeroRotator, FVector(0.24f, 0.24f, 0.52f));    // curled finger plate
 	}
-	Add(SphereMesh, F.AccentMat, FVector(0.40f, 0.f, -0.30f), FRotator::ZeroRotator, FVector(0.28f, 1.0f, 0.28f));       // thumb across the fingers
-	Add(CylinderMesh, F.TrailMat, FVector(-1.6f, 0.f, 0.f), FRotator(90.f, 0.f, 0.f), FVector(0.5f, 0.5f, 2.2f));        // trailing wake, constant width
-	F.Aura = Add(SphereMesh, F.AuraMat, FVector::ZeroVector, FRotator::ZeroRotator, FVector(1.5f));
+	Add(F.Root, CylinderMesh, F.AccentMat, FVector(0.64f, 0.f, -0.24f), FRotator(0.f, 0.f, 90.f), FVector(0.22f, 0.22f, 1.00f)); // thumb clamped across the fingers
+	Add(F.Root, CylinderMesh, F.TrailMat, FVector(-2.35f, 0.f, 0.f), FRotator(90.f, 0.f, 0.f), FVector(0.40f, 0.40f, 2.60f));    // trailing wake, constant size
 
-	if (bFinal)
-	{
-		F.RingMat = UMaterialInstanceDynamic::Create(FxMaterial, this);
-		F.Ring = NewObject<UStaticMeshComponent>(this);
-		F.Ring->SetStaticMesh(CylinderMesh);
-		F.Ring->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-		F.Ring->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
-		F.Ring->SetCastShadow(false);
-		F.Ring->SetCanEverAffectNavigation(false);
-		F.Ring->SetMobility(EComponentMobility::Movable);
-		F.Ring->SetupAttachment(GetRootComponent());
-		F.Ring->RegisterComponent();
-		F.Ring->SetMaterial(0, F.RingMat);
-		F.Ring->SetVisibility(false);
-	}
-	return F;
+	F.Aura = Add(GetRootComponent(), SphereMesh, F.AuraMat, FVector::ZeroVector, FRotator::ZeroRotator, FVector(1.9f));
+	F.Portal = Add(GetRootComponent(), CylinderMesh, F.PortalMat, FVector::ZeroVector, FRotator::ZeroRotator, FVector(1.7f, 1.7f, 0.02f));
+
+	SetFistVisible(F, false);
+	F.Aura->SetVisibility(false);
+	F.Portal->SetVisibility(false);
+	return &F;
 }
 
-void AFistBarrageActor::ApplyHit(const FVector& Point, float Radius, float Damage, bool bHeavy)
+AFistBarrageActor::FFist* AFistBarrageActor::ActivateFist(const FPlan& P)
 {
-	TArray<AActor*> Targets;
-	GatherTargets(Point, Radius, Targets);
-	AController* CauserController = CasterPC.Get();
-	for (AActor* A : Targets)
+	using namespace FB;
+	FFist* F = nullptr;
+	for (TUniquePtr<FFist>& Candidate : Pool)
 	{
-		UGameplayStatics::ApplyDamage(A, Damage, CauserController, Caster, UFistBarrageDamageType::StaticClass());
-		if (bHeavy)
-		{
-			if (ACharacter* Ch = Cast<ACharacter>(A))
-			{
-				const FVector Away = (Ch->GetActorLocation() - Caster->GetActorLocation()).GetSafeNormal2D();
-				Ch->LaunchCharacter(Away * 650.f + FVector(0.f, 0.f, 380.f), true, true);
-			}
-		}
+		if (!Candidate->bActive) { F = Candidate.Get(); break; }
 	}
+	if (!F && Pool.Num() < PoolSize)
+	{
+		F = CreateFist();
+	}
+	if (!F)
+	{
+		return nullptr;
+	}
+	F->bActive = true;
+	F->bImpacted = false;
+	F->Start = P.Start;
+	F->End = P.End;
+	F->Birth = P.Birth;
+	F->Scale = P.Scale;
+	F->Travel = FMath::Max(FVector::Dist(P.Start, P.End) / FistSpeed, 0.05f);
+
+	// Black armour with red light, some of them dark crimson.
+	const FLinearColor Base = P.bAlt ? FLinearColor(0.10f, 0.f, 0.004f) : FLinearColor(0.012f, 0.006f, 0.006f);
+	const FLinearColor Glow = P.bAlt ? FLinearColor(Red.R * 0.8f, 0.f, 0.02f) : FLinearColor(Red.R * 0.6f, Red.G * 0.6f, Red.B * 0.6f);
+	F->MainMat->SetVectorParameterValue(TEXT("Base"), Base);
+	F->MainMat->SetVectorParameterValue(TEXT("Glow"), Glow);
+	F->MainMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(Base.R * 4.f, Base.G * 4.f, Base.B * 4.f, 1.f)); // fallback material
+	const FLinearColor AccentGlow(HotRed.R * 3.f, HotRed.G * 3.f, HotRed.B * 3.f);
+	F->AccentMat->SetVectorParameterValue(TEXT("Base"), FLinearColor(0.02f, 0.f, 0.f));
+	F->AccentMat->SetVectorParameterValue(TEXT("Glow"), AccentGlow);
+	F->AccentMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(Red.R * 8.f, Red.G * 8.f, Red.B * 8.f, 1.f));
+	F->TrailMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(Red.R * 3.f, Red.G * 3.f, Red.B * 3.f, 0.28f));
+	return F;
 }
 
 void AFistBarrageActor::Impact(FFist& F)
 {
 	F.bImpacted = true;
-	if (F.bFinal)
-	{
-		ApplyHit(F.End, 480.f, MeleeDamage * 4.f, true);
-	}
-	else
-	{
-		ApplyHit(F.End, 190.f, MeleeDamage * 0.28f, false);
-	}
+	F.ImpactTime = Time;
+	ApplyHit(F.End, 140.f, MeleeDamage * 0.15f);
+	SetFistVisible(F, false);
+	F.Portal->SetVisibility(false);
 }
 
 void AFistBarrageActor::UpdateFist(FFist& F)
 {
 	using namespace FB;
-	if (F.bHidden || !F.Root)
-	{
-		return;
-	}
 	const float T = Time - F.Birth;
 	if (T < 0.f)
 	{
 		return;
 	}
+	const float S = F.Scale;
+
+	if (F.bImpacted)
+	{
+		// Burst where the fist landed.
+		const float K = (Time - F.ImpactTime) / 0.22f;
+		if (K >= 1.f)
+		{
+			F.Aura->SetVisibility(false);
+			F.bActive = false;
+			return;
+		}
+		F.Aura->SetVisibility(true);
+		F.Aura->SetWorldLocation(F.End);
+		F.Aura->SetWorldScale3D(FVector((0.9f + 2.4f * EaseOut(K)) * (U / 100.f) * S));
+		F.AuraMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(HotRed.R * 3.f, HotRed.G * 3.f, HotRed.B * 3.f, 0.5f * (1.f - K)));
+		return;
+	}
 
 	const FVector Dir = (F.End - F.Start).GetSafeNormal();
-	const FQuat Rot = FRotationMatrix::MakeFromX(Dir).ToQuat() * FQuat(FVector::XAxisVector, FMath::DegreesToRadians(F.Roll));
-	const float GrowTime = F.bFinal ? F.Travel : 0.10f;
-	const float Grow = EaseOut(T / GrowTime);
-	float Scale = FMath::Lerp(F.ScaleStart, F.ScaleEnd, Grow);
+	const FQuat Rot = FRotationMatrix::MakeFromX(Dir).ToQuat();
+	const float FlightT = T - HoverTime;
+	const FVector Pos = FlightT <= 0.f ? F.Start : FMath::Lerp(F.Start, F.End, FMath::Clamp(FlightT / F.Travel, 0.f, 1.f));
 
-	if (T < F.Travel)
+	// The fist appears just after the ripple opens.
+	if (T >= 0.06f && !F.Root->IsVisible())
 	{
-		const float Alpha = T / F.Travel;
-		const FVector Pos = FMath::Lerp(F.Start, F.End, FMath::Pow(Alpha, 1.25f));
-		F.Root->SetWorldLocationAndRotation(Pos, Rot);
-		F.Root->SetWorldScale3D(FVector(Scale));
-		const float In = FMath::Clamp(T / 0.08f, 0.f, 1.f);
-		F.Aura->SetRelativeScale3D(FVector(1.5f * (U / 100.f)));
-		F.MainMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(F.MainColor.R * 4.5f, F.MainColor.G * 4.5f, F.MainColor.B * 4.5f, 1.f * In));
-		F.AccentMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(F.AccentColor.R * 8.f, F.AccentColor.G * 8.f, F.AccentColor.B * 8.f, In));
-		F.AuraMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(Red.R * 2.5f, Red.G * 2.5f, Red.B * 2.5f, 0.28f * In));
-		F.TrailMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(Red.R * 3.f, Red.G * 3.f, Red.B * 3.f, 0.35f * In));
-		return;
+		SetFistVisible(F, true);
+		F.Aura->SetVisibility(true);
+	}
+	F.Root->SetWorldLocationAndRotation(Pos, Rot);
+	F.Root->SetWorldScale3D(FVector(S));
+	F.Aura->SetWorldLocation(Pos);
+	F.Aura->SetWorldScale3D(FVector(1.9f * (U / 100.f) * S));
+	F.AuraMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(Red.R * 2.5f, Red.G * 2.5f, Red.B * 2.5f, FlightT > 0.f ? 0.20f : 0.12f));
+
+	// Ripple left at the spawn point: opens, holds while the fist hovers, closes when it fires.
+	const float PortalAlpha = FMath::Clamp(0.55f * (T < HoverTime ? 1.f : 1.f - (T - HoverTime) / 0.2f), 0.f, 0.55f);
+	if (PortalAlpha > 0.01f)
+	{
+		const float D = 1.7f * (U / 100.f) * S * (0.5f + 0.5f * EaseOut(T / 0.25f));
+		F.Portal->SetVisibility(true);
+		F.Portal->SetWorldLocationAndRotation(F.Start - Dir * (0.95f * U * S), FRotationMatrix::MakeFromZ(Dir).ToQuat());
+		F.Portal->SetWorldScale3D(FVector(D, D, 0.02f));
+		F.PortalMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(HotRed.R * 4.f, HotRed.G * 4.f, HotRed.B * 4.f, PortalAlpha));
+	}
+	else
+	{
+		F.Portal->SetVisibility(false);
 	}
 
-	if (!F.bImpacted)
+	if (FlightT >= F.Travel)
 	{
 		Impact(F);
-	}
-	const float Life = F.bFinal ? 0.6f : 0.22f;
-	const float K = FMath::Clamp((T - F.Travel) / Life, 0.f, 1.f);
-	if (K >= 1.f)
-	{
-		F.bHidden = true;
-		F.Root->SetVisibility(false, true);
-		if (F.Ring) { F.Ring->SetVisibility(false); }
-		return;
-	}
-	const float Fade = 1.f - K;
-	const float FistFade = FMath::Clamp((1.f - K) * 2.5f, 0.f, 1.f); // stays solid, then vanishes in the burst
-	F.Root->SetWorldLocationAndRotation(F.End, Rot);
-	F.Root->SetWorldScale3D(FVector(Scale));
-	// The burst: the aura balloons outwards and fades, the fist itself dims.
-	const float Burst = F.bFinal ? 7.f : 2.6f;
-	F.Aura->SetRelativeScale3D(FVector(1.5f * (1.f + Burst * EaseOut(K)) * (U / 100.f)));
-	F.MainMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(F.MainColor.R * 4.5f, F.MainColor.G * 4.5f, F.MainColor.B * 4.5f, FistFade));
-	F.AccentMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(F.AccentColor.R * 8.f, F.AccentColor.G * 8.f, F.AccentColor.B * 8.f, FistFade));
-	F.AuraMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(HotRed.R * 3.f, HotRed.G * 3.f, HotRed.B * 3.f, 0.45f * Fade));
-	F.TrailMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(Red.R * 3.f, Red.G * 3.f, Red.B * 3.f, 0.35f * Fade));
-
-	if (F.Ring)
-	{
-		// Shockwave ring on the ground for the heavy hit.
-		const float D = FMath::Lerp(200.f, 1500.f, EaseOut(K));
-		F.Ring->SetVisibility(true);
-		F.Ring->SetWorldLocationAndRotation(F.End - FVector(0.f, 0.f, 80.f), FQuat::Identity);
-		F.Ring->SetWorldScale3D(FVector(D / 100.f, D / 100.f, 0.03f));
-		F.RingMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(Red.R * 4.f, Red.G * 4.f, Red.B * 4.f, 0.5f * Fade));
-	}
-}
-
-void AFistBarrageActor::UpdateHandGlow()
-{
-	using namespace FB;
-	if (HandGlow.Num() < 2)
-	{
-		return;
-	}
-	const float Since = Time - BarrageStart;
-	const float In = EaseOut(Since / 0.25f);
-	const float Out = 1.f - FMath::Clamp((Time - (BarrageStart + BarrageDuration + 0.5f)) / 0.3f, 0.f, 1.f);
-	const float Level = In * Out;
-	for (int32 Side = 0; Side < 2; ++Side)
-	{
-		const FLinearColor C = (Side == 0) ? Red : HotRed;
-		const float Pulse = 0.85f + 0.2f * FMath::Sin(Time * 40.f + Side * 1.7f);
-		HandGlow[Side]->SetVisibility(Level > 0.01f);
-		HandGlow[Side]->SetWorldLocation(HandLocation(Side == 0) + Aim * 12.f);
-		HandGlow[Side]->SetWorldScale3D(FVector(0.32f * Pulse * Level));
-		HandGlowMat[Side]->SetVectorParameterValue(TEXT("Color"), FLinearColor(C.R * 6.f, C.G * 6.f, C.B * 6.f, 0.55f * Level));
 	}
 }
 
@@ -551,6 +567,12 @@ void AFistBarrageActor::Tick(float DeltaSeconds)
 
 	DriveCaster();
 
+	// Build the pool of fists during the flip so nothing has to be created mid-barrage.
+	for (int32 i = 0; i < 3 && Pool.Num() < PoolSize && Time < BarrageStart; ++i)
+	{
+		CreateFist();
+	}
+
 	if (!bBarrageStarted && Time >= BarrageStart)
 	{
 		StartBarrage();
@@ -559,16 +581,15 @@ void AFistBarrageActor::Tick(float DeltaSeconds)
 	{
 		while (NextPlan < Plan.Num() && Time >= Plan[NextPlan].Birth)
 		{
-			const FPlan& P = Plan[NextPlan++];
-			const float Travel = FVector::Dist(P.Start, P.End) / P.Speed;
-			SpawnFist(P.Start, P.End, P.Birth, Travel, P.Scale, P.Scale, P.Roll, P.bGoldBody, false);
+			ActivateFist(Plan[NextPlan++]);
 		}
-		UpdateHandGlow();
-	}
-
-	for (int32 i = 0; i < Fists.Num(); ++i)
-	{
-		UpdateFist(Fists[i]);
+		for (TUniquePtr<FFist>& F : Pool)
+		{
+			if (F->bActive)
+			{
+				UpdateFist(*F);
+			}
+		}
 	}
 
 	if (Time >= FinishTime)

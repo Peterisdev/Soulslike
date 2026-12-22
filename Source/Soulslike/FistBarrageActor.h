@@ -18,11 +18,13 @@ class UAnimMontage;
  *   0.0 s   The caster crouches and backflips 3 m straight away from the enemy (animation
  *           A_FistBarrage_BackflipHikite_InPlace, the capsule is moved along the same curve in code),
  *           invulnerable and without control.
- *   2.3 s   Landed in the hikite stance (both fists at the waist). The body and arms stay still while
- *           black and red spirit fists (the Black Flash palette), 3-5x the size of a real fist, fly out
- *           from both sides of the caster in a tight stream straight at the target and spread over the area in front of the caster.
+ *   2.3 s   Landed in the hikite stance. The body and arms stay still while ranks of armoured black and
+ *           red spirit fists materialise in the air beside and behind the caster ("Gate of Babylon"
+ *           style), hover for a moment, then each one shoots dead straight at a point in a 3-5 m wide
+ *           strip around the target, so a whole row of enemies standing side by side is covered.
  *
- * Fully procedural effects (engine primitives only). Spawned and driven by UFistBarrageSubsystem.
+ * Fully procedural effects (engine primitives plus the M_SpiritFist material). Spawned and driven by
+ * UFistBarrageSubsystem.
  */
 UCLASS(NotBlueprintable, NotPlaceable)
 class AFistBarrageActor : public AActor
@@ -45,38 +47,31 @@ private:
 	struct FPlan
 	{
 		float Birth = 0.f;
-		bool bRightHand = true;
-		bool bGoldBody = false; // alternate body shade: dark crimson instead of black
+		bool bAlt = false; // dark crimson body instead of black
 		FVector Start = FVector::ZeroVector;
 		FVector End = FVector::ZeroVector;
-		float Speed = 4000.f;
 		float Scale = 1.f;
-		float Roll = 0.f;
 	};
 
-	/** One spirit fist: a clenched fist built from engine spheres, flying from a hand to its impact point. */
+	/** One spirit fist (pooled): an armoured fist built from engine primitives that hovers, then flies straight. */
 	struct FFist
 	{
-		USceneComponent* Root = nullptr;
-		UStaticMeshComponent* Aura = nullptr;
-		UStaticMeshComponent* Ring = nullptr; // final fist only
+		USceneComponent* Root = nullptr;           // the fist itself
+		UStaticMeshComponent* Aura = nullptr;      // glow that follows the fist, then bursts on impact
+		UStaticMeshComponent* Portal = nullptr;    // ripple left behind at the spawn point
 		UMaterialInstanceDynamic* MainMat = nullptr;
 		UMaterialInstanceDynamic* AccentMat = nullptr;
 		UMaterialInstanceDynamic* AuraMat = nullptr;
 		UMaterialInstanceDynamic* TrailMat = nullptr;
-		UMaterialInstanceDynamic* RingMat = nullptr;
-		FLinearColor MainColor = FLinearColor::White;
-		FLinearColor AccentColor = FLinearColor::White;
+		UMaterialInstanceDynamic* PortalMat = nullptr;
 		FVector Start = FVector::ZeroVector;
 		FVector End = FVector::ZeroVector;
 		float Birth = 0.f;
 		float Travel = 0.2f;
-		float ScaleStart = 0.4f;
-		float ScaleEnd = 1.f;
-		float Roll = 0.f;
-		bool bFinal = false;
+		float Scale = 1.f;
+		float ImpactTime = 0.f;
+		bool bActive = false;
 		bool bImpacted = false;
-		bool bHidden = false;
 	};
 
 	void FreezeCaster();
@@ -84,32 +79,32 @@ private:
 	void SetInputLocked(bool bLocked);
 	void DriveCaster();
 	void StartBarrage();
-	FFist& SpawnFist(const FVector& Start, const FVector& End, float Birth, float Travel, float ScaleStart, float ScaleEnd, float Roll, bool bGoldBody, bool bFinal);
+	FFist* CreateFist();
+	FFist* ActivateFist(const FPlan& P);
 	void UpdateFist(FFist& F);
 	void Impact(FFist& F);
-	void ApplyHit(const FVector& Point, float Radius, float Damage, bool bHeavy);
-	void UpdateHandGlow();
+	void ApplyHit(const FVector& Point, float Radius, float Damage);
 	void Finish();
 
 	AActor* PickTarget() const;
-	void GatherTargets(const FVector& Point, float Radius, TArray<AActor*>& Out) const;
-	FVector HandLocation(bool bRight) const;
+	void CollectTargets(TArray<AActor*>& Out) const;
+	void SetFistVisible(FFist& F, bool bVisible);
 
 	UPROPERTY() TObjectPtr<UStaticMesh> CubeMesh;
-	UPROPERTY() TObjectPtr<UStaticMesh> ConeMesh;
 	UPROPERTY() TObjectPtr<UStaticMesh> SphereMesh;
 	UPROPERTY() TObjectPtr<UStaticMesh> CylinderMesh;
-	UPROPERTY() TObjectPtr<UMaterialInterface> FxMaterial;
+	UPROPERTY() TObjectPtr<UMaterialInterface> FxMaterial;   // translucent glow
+	UPROPERTY() TObjectPtr<UMaterialInterface> FistMaterial; // opaque armoured look
 	UPROPERTY() TObjectPtr<APawn> Caster;
 	UPROPERTY() TObjectPtr<UAnimMontage> Montage;
-	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> HandGlow;
-	UPROPERTY() TArray<TObjectPtr<UMaterialInstanceDynamic>> HandGlowMat;
 	UPROPERTY() TWeakObjectPtr<AActor> AimTarget;
 	UPROPERTY() TWeakObjectPtr<APlayerController> CasterPC;
+	UPROPERTY() TArray<TWeakObjectPtr<AActor>> TargetCache;
 
-	TArray<FFist> Fists;
+	TArray<TUniquePtr<FFist>> Pool;
 	TArray<FPlan> Plan;
 	int32 NextPlan = 0;
+	float CacheTime = -10.f;
 
 	EPhase Phase = EPhase::Idle;
 	float Time = 0.f;
@@ -129,7 +124,10 @@ private:
 	// Tunables (seconds)
 	static constexpr float DriveDuration = 3.0f;      // capsule travel (flip + landing settle)
 	static constexpr float BarrageStart = 2.3f;       // hikite stance reached
-	static constexpr float BarrageDuration = 1.8f;
-	static constexpr float FinishTime = 4.7f;
-	static constexpr int32 NumFists = 38;
+	static constexpr float BarrageDuration = 1.6f;    // spread of the spawn times
+	static constexpr float HoverTime = 0.4f;          // fists hang in the air before they fire
+	static constexpr float FistSpeed = 5500.f;
+	static constexpr float FinishTime = 4.85f;
+	static constexpr int32 NumFists = 120;
+	static constexpr int32 PoolSize = 48;
 };
