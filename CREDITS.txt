@@ -1,0 +1,6 @@
+﻿Third-party assets
+
+SM_SpiritFistMesh (Content/FistBarrage): the closed-fist hand (895 triangles) extracted from the model below.
+This work is based on "#RTJ4D Challenge - Frank Zwick" (https://sketchfab.com/3d-models/rtj4d-challenge-frank-zwick-2a496dfc7d4e4077bc89400f7c0fe40f) by Frank.Zwick (https://sketchfab.com/Frank_Zwick) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+Changes: only the closed fist was kept (the pistol hand, virus particles and cuffs were removed), re-oriented and rescaled, and given a new material.
+Note: the Sketchfab page also states the model is based on "RTJ Hands" by runthejewels, licensed CC BY-NC-SA. Check that model's terms before any commercial release.
