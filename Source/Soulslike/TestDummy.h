@@ -6,8 +6,8 @@
 #include "TestDummy.generated.h"
 
 /**
- * Stationary punching bag for testing Black Flash and Judgement Cut.
- * A real Pawn, so it takes normal damage, can be knocked back and is targeted by the Judgement Cut.
+ * Stationary punching bag for testing Black Flash and Fist Barrage.
+ * A real Pawn, so it takes normal damage, can be knocked back and is targeted by the Fist Barrage.
  * Shows its health and every hit above its head, and refills itself after being knocked out.
  */
 UCLASS(NotBlueprintable)
@@ -30,7 +30,7 @@ private:
 /**
  * Spawns three test dummies in front of the player at the start of play.
  * Console:  SpawnTestDummy  (spawns one more in front of you)
- * Disable the automatic spawn with  jc.TestDummies 0
+ * Disable the automatic spawn with  dummy.Enabled 0
  */
 UCLASS()
 class UTestDummySubsystem : public UTickableWorldSubsystem

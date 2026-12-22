@@ -1,4 +1,4 @@
-#include "JudgementCutActor.h"
+#include "FistBarrageActor.h"
 
 #include "Components/PostProcessComponent.h"
 #include "Components/SceneComponent.h"
@@ -21,7 +21,7 @@
 #include "LockOnSubsystem.h"
 #include "UObject/ConstructorHelpers.h"
 
-namespace JC
+namespace FB
 {
 	static const FLinearColor Blue(0.20f, 0.55f, 1.00f, 1.f);
 	static const FLinearColor Cyan(0.45f, 0.85f, 1.00f, 1.f);
@@ -34,7 +34,7 @@ namespace JC
 	static float EaseIn(float X) { X = FMath::Clamp(X, 0.f, 1.f); return X * X * X; }
 }
 
-AJudgementCutActor::AJudgementCutActor()
+AFistBarrageActor::AFistBarrageActor()
 {
 	PrimaryActorTick.bCanEverTick = true;
 	PrimaryActorTick.bStartWithTickEnabled = false;
@@ -67,7 +67,7 @@ AJudgementCutActor::AJudgementCutActor()
 	S.bOverride_BloomIntensity = true;
 }
 
-AJudgementCutActor::FPiece& AJudgementCutActor::AddPiece(EKind Kind, UStaticMesh* Mesh, float Birth, const FLinearColor& Color)
+AFistBarrageActor::FPiece& AFistBarrageActor::AddPiece(EKind Kind, UStaticMesh* Mesh, float Birth, const FLinearColor& Color)
 {
 	FPiece& P = Pieces.AddDefaulted_GetRef();
 	P.Kind = Kind;
@@ -93,7 +93,7 @@ AJudgementCutActor::FPiece& AJudgementCutActor::AddPiece(EKind Kind, UStaticMesh
 	return P;
 }
 
-void AJudgementCutActor::AddBeam(EKind Kind, const FVector& Start, const FVector& End, float Thickness, float Birth, const FLinearColor& Color)
+void AFistBarrageActor::AddBeam(EKind Kind, const FVector& Start, const FVector& End, float Thickness, float Birth, const FLinearColor& Color)
 {
 	FPiece& P = AddPiece(Kind, CubeMesh, Birth, Color);
 	P.A = Start;
@@ -101,7 +101,7 @@ void AJudgementCutActor::AddBeam(EKind Kind, const FVector& Start, const FVector
 	P.Thickness = Thickness;
 }
 
-void AJudgementCutActor::SetColor(FPiece& P, float Intensity, float Alpha) const
+void AFistBarrageActor::SetColor(FPiece& P, float Intensity, float Alpha) const
 {
 	if (P.MID)
 	{
@@ -110,7 +110,7 @@ void AJudgementCutActor::SetColor(FPiece& P, float Intensity, float Alpha) const
 	}
 }
 
-void AJudgementCutActor::GatherTargets(const FVector& Origin, float InRadius, TArray<APawn*>& OutTargets) const
+void AFistBarrageActor::GatherTargets(const FVector& Origin, float InRadius, TArray<APawn*>& OutTargets) const
 {
 	for (TActorIterator<APawn> It(GetWorld()); It; ++It)
 	{
@@ -126,7 +126,7 @@ void AJudgementCutActor::GatherTargets(const FVector& Origin, float InRadius, TA
 	}
 }
 
-void AJudgementCutActor::SetInputLocked(bool bLocked)
+void AFistBarrageActor::SetInputLocked(bool bLocked)
 {
 	APlayerController* PC = CasterPC.Get();
 	if (!PC || !Caster || bInputDisabled == bLocked)
@@ -137,7 +137,7 @@ void AJudgementCutActor::SetInputLocked(bool bLocked)
 	bInputDisabled = bLocked;
 }
 
-void AJudgementCutActor::Begin(APawn* InCaster)
+void AFistBarrageActor::Begin(APawn* InCaster)
 {
 	Caster = InCaster;
 	CasterPC = InCaster ? Cast<APlayerController>(InCaster->GetController()) : nullptr;
@@ -155,10 +155,10 @@ void AJudgementCutActor::Begin(APawn* InCaster)
 	Time = -RaiseDuration;
 	Phase = EPhase::Raise;
 	SetActorTickEnabled(true);
-	UE_LOG(LogTemp, Log, TEXT("JudgementCut: raise"));
+	UE_LOG(LogTemp, Log, TEXT("FistBarrage: raise"));
 }
 
-void AJudgementCutActor::StartCast()
+void AFistBarrageActor::StartCast()
 {
 	BuildScene();
 
@@ -170,10 +170,10 @@ void AJudgementCutActor::StartCast()
 	Caster->CustomTimeDilation = 1.f / SlowDilation;
 
 	Phase = EPhase::Draw;
-	UE_LOG(LogTemp, Log, TEXT("JudgementCut: begin, %d pieces, radius %.0f"), Pieces.Num(), Radius);
+	UE_LOG(LogTemp, Log, TEXT("FistBarrage: begin, %d pieces, radius %.0f"), Pieces.Num(), Radius);
 }
 
-void AJudgementCutActor::FreezeCaster()
+void AFistBarrageActor::FreezeCaster()
 {
 	if (ACharacter* Ch = Cast<ACharacter>(Caster))
 	{
@@ -188,7 +188,7 @@ void AJudgementCutActor::FreezeCaster()
 	}
 }
 
-void AJudgementCutActor::ThawCaster()
+void AFistBarrageActor::ThawCaster()
 {
 	if (bCasterFrozen)
 	{
@@ -204,9 +204,9 @@ void AJudgementCutActor::ThawCaster()
 	}
 }
 
-void AJudgementCutActor::BuildScene()
+void AFistBarrageActor::BuildScene()
 {
-	using namespace JC;
+	using namespace FB;
 
 	// --- Pick targets: nearest enemy and everything clustered around it ---
 	FVector Forward = Caster->GetActorForwardVector();
@@ -228,7 +228,7 @@ void AJudgementCutActor::BuildScene()
 		if (Score < Best) { Best = Score; Seed = P; }
 	}
 
-	// Judgement Cut aims at the locked-on target when there is one.
+	// Fist Barrage aims at the locked-on target when there is one.
 	if (const ULockOnSubsystem* Lock = GetWorld()->GetSubsystem<ULockOnSubsystem>())
 	{
 		if (APawn* LockedPawn = Cast<APawn>(Lock->GetTarget())) { Seed = LockedPawn; }
@@ -253,7 +253,7 @@ void AJudgementCutActor::BuildScene()
 	CageHalf = Radius * 0.85f;
 
 	FHitResult Hit;
-	FCollisionQueryParams Params(SCENE_QUERY_STAT(JudgementCutGround), false, Caster);
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(FistBarrageGround), false, Caster);
 	GroundZ = GetWorld()->LineTraceSingleByChannel(Hit, Center + FVector(0, 0, 300), Center - FVector(0, 0, 2000), ECC_WorldStatic, Params)
 		? Hit.ImpactPoint.Z : Center.Z - 90.f;
 
@@ -304,9 +304,9 @@ void AJudgementCutActor::BuildScene()
 	}
 }
 
-void AJudgementCutActor::StartShatter()
+void AFistBarrageActor::StartShatter()
 {
-	using namespace JC;
+	using namespace FB;
 	Phase = EPhase::Shatter;
 	ShatterTime = Time;
 	PulsesDone = 0;
@@ -343,7 +343,7 @@ void AJudgementCutActor::StartShatter()
 	}
 }
 
-void AJudgementCutActor::ApplyDamagePulse()
+void AFistBarrageActor::ApplyDamagePulse()
 {
 	TArray<APawn*> Targets;
 	GatherTargets(Center, CageHalf * 1.75f, Targets);
@@ -352,7 +352,7 @@ void AJudgementCutActor::ApplyDamagePulse()
 	const float PulseDamage = SoulslikeUtil::GetPlayerMeleeDamage(Caster) * 1.5f;
 	for (APawn* P : Targets)
 	{
-		UGameplayStatics::ApplyDamage(P, PulseDamage, CauserController, Caster, UJudgementCutDamageType::StaticClass());
+		UGameplayStatics::ApplyDamage(P, PulseDamage, CauserController, Caster, UFistBarrageDamageType::StaticClass());
 		if (PulsesDone == 0)
 		{
 			if (ACharacter* Ch = Cast<ACharacter>(P))
@@ -365,7 +365,7 @@ void AJudgementCutActor::ApplyDamagePulse()
 	++PulsesDone;
 }
 
-void AJudgementCutActor::RestoreWorld()
+void AFistBarrageActor::RestoreWorld()
 {
 	if (!bDilationApplied)
 	{
@@ -385,9 +385,9 @@ void AJudgementCutActor::RestoreWorld()
 	}
 }
 
-void AJudgementCutActor::UpdatePiece(FPiece& P, float Real)
+void AFistBarrageActor::UpdatePiece(FPiece& P, float Real)
 {
-	using namespace JC;
+	using namespace FB;
 	const float T = Time - P.Birth;
 	if (T < 0.f)
 	{
@@ -494,9 +494,9 @@ void AJudgementCutActor::UpdatePiece(FPiece& P, float Real)
 	}
 }
 
-void AJudgementCutActor::UpdatePostProcess(float Real)
+void AFistBarrageActor::UpdatePostProcess(float Real)
 {
-	using namespace JC;
+	using namespace FB;
 	float Weight = FMath::Clamp(Time / 0.30f, 0.f, 1.f);
 	float Flash = 0.f;
 	if (ShatterTime >= 0.f)
@@ -514,7 +514,7 @@ void AJudgementCutActor::UpdatePostProcess(float Real)
 	PostProcess->BlendWeight = Weight;
 }
 
-void AJudgementCutActor::Tick(float DeltaSeconds)
+void AFistBarrageActor::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 	if (Phase == EPhase::Idle || Phase == EPhase::Done)
@@ -558,17 +558,17 @@ void AJudgementCutActor::Tick(float DeltaSeconds)
 	UpdatePostProcess(Real);
 }
 
-void AJudgementCutActor::Finish()
+void AFistBarrageActor::Finish()
 {
 	Phase = EPhase::Done;
-	UE_LOG(LogTemp, Log, TEXT("JudgementCut: finished"));
+	UE_LOG(LogTemp, Log, TEXT("FistBarrage: finished"));
 	RestoreWorld();
 	SetInputLocked(false);
 	ThawCaster();
 	Destroy();
 }
 
-void AJudgementCutActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
+void AFistBarrageActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	// Never leave the world frozen if we are removed mid-sequence.
 	RestoreWorld();

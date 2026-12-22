@@ -37,7 +37,7 @@ private:
  *
  * While locked the camera keeps the target in frame, and the character turns to face it when
  * standing still or attacking. The lock drops when the target dies, is lost behind cover or is
- * too far away. Judgement Cut aims at the locked target.
+ * too far away. Fist Barrage aims at the locked target.
  *
  * Also pulls the follow camera back by cam.DistanceScale (default 1.5) so more of the surroundings is visible.
  *

@@ -12,7 +12,7 @@
 #include "UObject/ConstructorHelpers.h"
 
 static TAutoConsoleVariable<int32> CVarTestDummies(
-	TEXT("jc.TestDummies"), 1,
+	TEXT("dummy.Enabled"), 1,
 	TEXT("1 = spawn three test dummies in front of the player at the start of play, 0 = none."),
 	ECVF_Default);
 

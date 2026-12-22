@@ -216,8 +216,8 @@ void UBlackFlashSubsystem::HandleAnyDamage(AActor* DamagedActor, float Damage, c
 	{
 		return;
 	}
-	// Our own bonus damage and the Judgement Cut must not proc.
-	if (DamageType && (DamageType->IsA<UBlackFlashDamageType>() || DamageType->IsA<UJudgementCutDamageType>()))
+	// Our own bonus damage and the Fist Barrage must not proc.
+	if (DamageType && (DamageType->IsA<UBlackFlashDamageType>() || DamageType->IsA<UFistBarrageDamageType>()))
 	{
 		return;
 	}

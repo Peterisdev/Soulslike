@@ -11,10 +11,10 @@
  *
  *   gauge        0 - 100, shown as 4 segments under the health bar
  *   gain         ~5 per punch, ~10 per charged punch, +8 per Black Flash
- *   Judgement Cut costs 50 (two segments), so the rest stays available for other skills
+ *   Fist Barrage costs 50 (two segments), so the rest stays available for other skills
  *
  * New skills should call TryConsume(Cost) before they fire; it only spends when the full cost is there.
- * Console variables: res.GainScale (multiplier on all gains), res.JudgementCutCost
+ * Console variables: res.GainScale (multiplier on all gains), res.FistBarrageCost
  * Console command:   AddEnergy <amount>   (testing)
  */
 UCLASS()
@@ -33,8 +33,8 @@ public:
 	float GetEnergy() const { return Energy; }
 	float GetMaxEnergy() const { return MaxEnergy; }
 
-	/** Cost of the Judgement Cut (res.JudgementCutCost). */
-	float GetJudgementCutCost() const;
+	/** Cost of the Fist Barrage (res.FistBarrageCost). */
+	float GetFistBarrageCost() const;
 
 	void AddEnergy(float Amount);
 

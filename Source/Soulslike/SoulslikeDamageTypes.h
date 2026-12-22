@@ -4,9 +4,9 @@
 #include "GameFramework/DamageType.h"
 #include "SoulslikeDamageTypes.generated.h"
 
-/** Damage dealt by the Judgement Cut. Never triggers Black Flash. */
+/** Damage dealt by the Fist Barrage. Never triggers Black Flash. */
 UCLASS()
-class UJudgementCutDamageType : public UDamageType
+class UFistBarrageDamageType : public UDamageType
 {
 	GENERATED_BODY()
 };

@@ -267,6 +267,6 @@ void UHealthBarSubsystem::Tick(float DeltaTime)
 	Bar->Update(static_cast<float>(Hp), static_cast<float>(MaxHp), Real);
 	if (const UResourceSubsystem* Res = GetWorld()->GetSubsystem<UResourceSubsystem>())
 	{
-		Bar->SetEnergy(Res->GetEnergy(), Res->GetMaxEnergy(), UResourceSubsystem::NumSegments, Res->GetJudgementCutCost());
+		Bar->SetEnergy(Res->GetEnergy(), Res->GetMaxEnergy(), UResourceSubsystem::NumSegments, Res->GetFistBarrageCost());
 	}
 }

@@ -2,7 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
-#include "JudgementCutActor.generated.h"
+#include "FistBarrageActor.generated.h"
 
 class UStaticMesh;
 class UStaticMeshComponent;
@@ -11,19 +11,19 @@ class UMaterialInstanceDynamic;
 class UPostProcessComponent;
 
 /**
- * Vergil-style "Judgement Cut" (Devil May Cry).
+ * The Fist Barrage skill (formerly Fist Barrage; the effects are still the old sword ones until the rework).
  * Time freezes, a ring of spectral swords closes in, dimensional slashes
  * cut a cage around the targets, then the cage shatters and damages everything inside.
  * Fully procedural: only engine primitives are used, no project assets.
- * Spawned and driven by UJudgementCutSubsystem.
+ * Spawned and driven by UFistBarrageSubsystem.
  */
 UCLASS(NotBlueprintable, NotPlaceable)
-class AJudgementCutActor : public AActor
+class AFistBarrageActor : public AActor
 {
 	GENERATED_BODY()
 
 public:
-	AJudgementCutActor();
+	AFistBarrageActor();
 
 	/** Starts the sequence. The actor destroys itself (and restores the world) when done. */
 	void Begin(APawn* InCaster);

@@ -317,7 +317,7 @@ void ULockOnSubsystem::Tick(float DeltaTime)
 		return;
 	}
 
-	// Real-time step so the camera stays responsive while time is slowed (hit-stop, Judgement Cut).
+	// Real-time step so the camera stays responsive while time is slowed (hit-stop, Fist Barrage).
 	const float Real = FMath::Min(static_cast<float>(FApp::GetDeltaTime()), 0.1f);
 	Clock += Real;
 

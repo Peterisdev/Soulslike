@@ -10,8 +10,8 @@ static TAutoConsoleVariable<float> CVarGainScale(
 	ECVF_Default);
 
 static TAutoConsoleVariable<float> CVarJCCost(
-	TEXT("res.JudgementCutCost"), 50.f,
-	TEXT("Skill energy (of 100) the Judgement Cut spends. 25 = one segment."),
+	TEXT("res.FistBarrageCost"), 50.f,
+	TEXT("Skill energy (of 100) the Fist Barrage spends. 25 = one segment."),
 	ECVF_Default);
 
 static FAutoConsoleCommandWithWorldAndArgs CmdAddEnergy(
@@ -51,7 +51,7 @@ void UResourceSubsystem::Tick(float DeltaTime)
 	}
 }
 
-float UResourceSubsystem::GetJudgementCutCost() const
+float UResourceSubsystem::GetFistBarrageCost() const
 {
 	return FMath::Clamp(CVarJCCost.GetValueOnGameThread(), 0.f, MaxEnergy);
 }

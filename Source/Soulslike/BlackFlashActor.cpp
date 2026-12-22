@@ -211,7 +211,7 @@ void ABlackFlashActor::Begin(const FVector& Location, const FVector& Direction)
 		S.Width = FMath::FRandRange(26.f, 80.f); // streak length
 	}
 
-	// Brief hit-stop, unless time is already being manipulated (e.g. Judgement Cut).
+	// Brief hit-stop, unless time is already being manipulated (e.g. Fist Barrage).
 	if (FMath::IsNearlyEqual(UGameplayStatics::GetGlobalTimeDilation(this), 1.f, 0.001f))
 	{
 		SavedDilation = 1.f;
