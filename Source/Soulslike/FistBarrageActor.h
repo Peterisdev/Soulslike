@@ -114,6 +114,8 @@ private:
 	EPhase Phase = EPhase::Idle;
 	float Time = 0.f;
 	bool bBarrageStarted = false;
+	TArray<int32> SlotOrder;
+	static constexpr int32 NumSlots = 48;
 	bool bCasterFrozen = false;
 	bool bInputDisabled = false;
 	bool bSavedCanBeDamaged = true;
