@@ -93,6 +93,7 @@ private:
 	UPROPERTY() TObjectPtr<UStaticMesh> CubeMesh;
 	UPROPERTY() TObjectPtr<UStaticMesh> SphereMesh;
 	UPROPERTY() TObjectPtr<UStaticMesh> CylinderMesh;
+	UPROPERTY() TObjectPtr<UStaticMesh> FistMesh; // scanned closed fist (SM_SpiritFistMesh), 895 triangles
 	UPROPERTY() TObjectPtr<UMaterialInterface> FxMaterial;   // translucent glow
 	UPROPERTY() TObjectPtr<UMaterialInterface> FistMaterial; // opaque armoured look
 	UPROPERTY() TObjectPtr<APawn> Caster;

@@ -234,6 +234,12 @@ void AFistBarrageActor::Begin(APawn* InCaster)
 		UE_LOG(LogTemp, Warning, TEXT("FistBarrage: M_SpiritFist not found, using the glow material"));
 	}
 
+	FistMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/FistBarrage/SM_SpiritFistMesh.SM_SpiritFistMesh"));
+	if (!FistMesh)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("FistBarrage: SM_SpiritFistMesh not found, using the primitive fist"));
+	}
+
 	StartLocation = Caster->GetActorLocation();
 	MeleeDamage = SoulslikeUtil::GetPlayerMeleeDamage(Caster);
 
@@ -423,18 +429,26 @@ AFistBarrageActor::FFist* AFistBarrageActor::CreateFist()
 		return C;
 	};
 
-	// An armoured fist, X = direction of travel, Y = right, Z = up. About 1 unit (60 cm) across.
-	Add(F.Root, CubeMesh, F.MainMat, FVector(-0.05f, 0.f, 0.f), FRotator::ZeroRotator, FVector(0.85f, 1.05f, 0.60f));            // back of the hand: a hard slab
-	Add(F.Root, CylinderMesh, F.MainMat, FVector(-0.80f, 0.f, 0.f), FRotator(90.f, 0.f, 0.f), FVector(0.55f, 0.55f, 0.90f));     // armoured wrist
-	for (int32 i = 0; i < 4; ++i)
+	if (FistMesh)
 	{
-		const float Y = -0.375f + 0.25f * i;
-		Add(F.Root, SphereMesh, F.AccentMat, FVector(0.42f, Y, 0.20f), FRotator::ZeroRotator, FVector(0.36f));                    // knuckle
-		Add(F.Root, CylinderMesh, F.MainMat, FVector(0.55f, Y, -0.02f), FRotator::ZeroRotator, FVector(0.24f, 0.24f, 0.52f));    // curled finger plate
+		// The real closed-fist model: knuckles point along +X, about 73 x 60 x 60 cm at scale 1.
+		Add(F.Root, FistMesh, F.MainMat, FVector::ZeroVector, FRotator::ZeroRotator, FVector(100.f / U));
+		Add(F.Root, CylinderMesh, F.TrailMat, FVector(-1.55f, 0.f, 0.f), FRotator(90.f, 0.f, 0.f), FVector(0.45f, 0.45f, 2.2f)); // spirit forearm, constant size
 	}
-	Add(F.Root, CylinderMesh, F.AccentMat, FVector(0.64f, 0.f, -0.24f), FRotator(0.f, 0.f, 90.f), FVector(0.22f, 0.22f, 1.00f)); // thumb clamped across the fingers
-	Add(F.Root, CylinderMesh, F.TrailMat, FVector(-2.35f, 0.f, 0.f), FRotator(90.f, 0.f, 0.f), FVector(0.40f, 0.40f, 2.60f));    // trailing wake, constant size
-
+	else
+	{
+		// Fallback: an armoured fist built from primitives.
+		Add(F.Root, CubeMesh, F.MainMat, FVector(-0.05f, 0.f, 0.f), FRotator::ZeroRotator, FVector(0.85f, 1.05f, 0.60f));
+		Add(F.Root, CylinderMesh, F.MainMat, FVector(-0.80f, 0.f, 0.f), FRotator(90.f, 0.f, 0.f), FVector(0.55f, 0.55f, 0.90f));
+		for (int32 i = 0; i < 4; ++i)
+		{
+			const float Y = -0.375f + 0.25f * i;
+			Add(F.Root, SphereMesh, F.AccentMat, FVector(0.42f, Y, 0.20f), FRotator::ZeroRotator, FVector(0.36f));
+			Add(F.Root, CylinderMesh, F.MainMat, FVector(0.55f, Y, -0.02f), FRotator::ZeroRotator, FVector(0.24f, 0.24f, 0.52f));
+		}
+		Add(F.Root, CylinderMesh, F.AccentMat, FVector(0.64f, 0.f, -0.24f), FRotator(0.f, 0.f, 90.f), FVector(0.22f, 0.22f, 1.00f));
+		Add(F.Root, CylinderMesh, F.TrailMat, FVector(-2.35f, 0.f, 0.f), FRotator(90.f, 0.f, 0.f), FVector(0.40f, 0.40f, 2.60f));
+	}
 	F.Aura = Add(GetRootComponent(), SphereMesh, F.AuraMat, FVector::ZeroVector, FRotator::ZeroRotator, FVector(1.9f));
 	F.Portal = Add(GetRootComponent(), CylinderMesh, F.PortalMat, FVector::ZeroVector, FRotator::ZeroRotator, FVector(1.7f, 1.7f, 0.02f));
 
@@ -470,7 +484,7 @@ AFistBarrageActor::FFist* AFistBarrageActor::ActivateFist(const FPlan& P)
 
 	// Black armour with red light, some of them dark crimson.
 	const FLinearColor Base = P.bAlt ? FLinearColor(0.045f, 0.f, 0.002f) : FLinearColor(0.004f, 0.002f, 0.002f);
-	const FLinearColor Glow = P.bAlt ? FLinearColor(Red.R * 0.35f, 0.f, 0.01f) : FLinearColor(Red.R * 0.25f, Red.G * 0.25f, Red.B * 0.25f);
+	const FLinearColor Glow = P.bAlt ? FLinearColor(Red.R * 0.6f, 0.f, 0.02f) : FLinearColor(Red.R * 0.45f, Red.G * 0.45f, Red.B * 0.45f);
 	F->MainMat->SetVectorParameterValue(TEXT("Base"), Base);
 	F->MainMat->SetVectorParameterValue(TEXT("Glow"), Glow);
 	F->MainMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(Base.R * 4.f, Base.G * 4.f, Base.B * 4.f, 1.f)); // fallback material
