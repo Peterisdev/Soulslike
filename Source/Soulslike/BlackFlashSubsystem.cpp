@@ -3,7 +3,6 @@
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
 #include "BlackFlashActor.h"
-#include "FightingStyleSubsystem.h"
 #include "ResourceSubsystem.h"
 #include "SoulslikeUtil.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -120,9 +119,7 @@ void UBlackFlashSubsystem::DetectPunches(float DeltaTime)
 	USkeletalMeshComponent* Mesh = Player ? Player->GetMesh() : nullptr;
 	UAnimInstance* Anim = Mesh ? Mesh->GetAnimInstance() : nullptr;
 	const UAnimMontage* Montage = Anim ? Anim->GetCurrentActiveMontage() : nullptr;
-	const UFightingStyleSubsystem* Style = GetWorld()->GetSubsystem<UFightingStyleSubsystem>();
-	const bool bStyleMove = Style && Style->IsStyleMoveActive();
-	if (!Montage || (!bStyleMove && !Montage->GetName().Contains(TEXT("Attack"))) || DeltaTime <= KINDA_SMALL_NUMBER)
+	if (!Montage || !Montage->GetName().Contains(TEXT("Attack")) || DeltaTime <= KINDA_SMALL_NUMBER)
 	{
 		bHavePrevHands = false;
 		return;
@@ -143,7 +140,7 @@ void UBlackFlashSubsystem::DetectPunches(float DeltaTime)
 	for (int32 i = 0; i < 2; ++i)
 	{
 		const FVector Cur = Mesh->GetSocketLocation(HandBones[i]);
-		if (bHavePrevHands && FVector::Dist(PrevHand[i], Cur) / DeltaTime >= (bStyleMove ? FistMinSpeed * 0.8f : FistMinSpeed))
+		if (bHavePrevHands && FVector::Dist(PrevHand[i], Cur) / DeltaTime >= FistMinSpeed)
 		{
 			TArray<FHitResult> Hits;
 			GetWorld()->SweepMultiByObjectType(Hits, PrevHand[i], Cur, FQuat::Identity, Objects, FCollisionShape::MakeSphere(FistRadius), Params);
