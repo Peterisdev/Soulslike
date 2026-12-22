@@ -371,7 +371,7 @@ void AFistBarrageActor::StartBarrage()
 
 		// Ranks of fists hang in the air level with the caster, on both sides of the body and a little behind it.
 		const float Side = (i % 2 == 0) ? 1.f : -1.f;
-		P.Start = Origin + Right * Side * FMath::FRandRange(90.f, 480.f) + Aim * FMath::FRandRange(-130.f, 40.f) + FVector(0.f, 0.f, FMath::FRandRange(-10.f, 400.f));
+		P.Start = Origin + Right * Side * FMath::FRandRange(60.f, 250.f) + Aim * FMath::FRandRange(-90.f, 40.f) + FVector(0.f, 0.f, FMath::FRandRange(0.f, 230.f));
 
 		// Each one fires dead straight at a point somewhere in the strip.
 		const float Lat = FMath::FRandRange(CenterLat - HalfWidth, CenterLat + HalfWidth);

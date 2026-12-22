@@ -131,9 +131,9 @@ private:
 	static constexpr float DriveDuration = 3.0f;      // capsule travel in animation seconds (flip + landing settle)
 	static constexpr float BarrageStart = 1.4f;       // hikite stance reached (real seconds)
 	static constexpr float BarrageDuration = 1.6f;    // spread of the spawn times
-	static constexpr float HoverTime = 0.3f;          // fists hang in the air before they fire
+	static constexpr float HoverTime = 0.4f;          // fists hang in the air before they fire
 	static constexpr float FistSpeed = 5500.f;
-	static constexpr float FinishTime = 4.0f;
+	static constexpr float FinishTime = 4.5f;
 	static constexpr int32 NumFists = 120;
 	static constexpr int32 PoolSize = 48;
 };
