@@ -2,6 +2,8 @@
 
 #include "Engine/Engine.h"
 #include "Engine/World.h"
+#include "GameFramework/Character.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
@@ -71,6 +73,20 @@ void UFistBarrageSubsystem::Trigger()
 	if (!Pawn)
 	{
 		return;
+	}
+
+	// The backflip needs solid ground under the feet (not mid-air, not in flight).
+	if (const ACharacter* Ch = Cast<ACharacter>(Pawn))
+	{
+		const UCharacterMovementComponent* Move = Ch->GetCharacterMovement();
+		if (!Move || !Move->IsMovingOnGround())
+		{
+			if (GEngine)
+			{
+				GEngine->AddOnScreenDebugMessage(919, 1.5f, FColor::Orange, TEXT("Fist Barrage needs solid ground"));
+			}
+			return;
+		}
 	}
 
 	// Costs part of the skill energy gauge (filled by landing hits); nothing is spent unless it can be paid in full.

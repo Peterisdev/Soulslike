@@ -6,16 +6,24 @@
 
 class UStaticMesh;
 class UStaticMeshComponent;
+class USceneComponent;
 class UMaterialInterface;
 class UMaterialInstanceDynamic;
-class UPostProcessComponent;
+class UAnimSequence;
+class UAnimMontage;
 
 /**
- * The Fist Barrage skill (formerly Fist Barrage; the effects are still the old sword ones until the rework).
- * Time freezes, a ring of spectral swords closes in, dimensional slashes
- * cut a cage around the targets, then the cage shatters and damages everything inside.
- * Fully procedural: only engine primitives are used, no project assets.
- * Spawned and driven by UFistBarrageSubsystem.
+ * The Fist Barrage skill.
+ *
+ *   0.0 s   The caster crouches and backflips 3 m straight away from the enemy (animation
+ *           A_FistBarrage_BackflipHikite_InPlace, the capsule is moved along the same curve in code),
+ *           invulnerable and without control.
+ *   2.3 s   Landed in the hikite stance (both fists at the waist). The body and arms stay still while
+ *           red and gold spirit fists, 3-5x the size of a real fist, fly out of the hands in one
+ *           direction and spread over the area in front of the caster.
+ *   ~4.2 s  One giant spirit fist slams into the target for the heavy final hit.
+ *
+ * Fully procedural effects (engine primitives only). Spawned and driven by UFistBarrageSubsystem.
  */
 UCLASS(NotBlueprintable, NotPlaceable)
 class AFistBarrageActor : public AActor
@@ -25,87 +33,106 @@ class AFistBarrageActor : public AActor
 public:
 	AFistBarrageActor();
 
-	/** Starts the sequence. The actor destroys itself (and restores the world) when done. */
+	/** Starts the sequence. The actor destroys itself (and gives control back) when done. */
 	void Begin(APawn* InCaster);
 
 	virtual void Tick(float DeltaSeconds) override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 private:
-	enum class EKind : uint8 { Slash, Edge, Sword, Disc, Shard, Shock };
+	enum class EPhase : uint8 { Idle, Running, Done };
 
-	struct FPiece
+	/** A planned spirit fist (decided when the barrage starts, spawned when its time comes). */
+	struct FPlan
 	{
-		EKind Kind = EKind::Slash;
-		UStaticMeshComponent* Comp = nullptr;
-		UMaterialInstanceDynamic* MID = nullptr;
-		float Birth = 0.f;      // sequence time at which it appears
-		FVector A = FVector::ZeroVector;   // beam start / generic origin
-		FVector B = FVector::ZeroVector;   // beam end / generic direction
-		FVector Vel = FVector::ZeroVector;
-		FVector AngVel = FVector::ZeroVector;
-		FVector Size = FVector::OneVector;
-		float Thickness = 2.f;
-		float Param = 0.f;
-		FLinearColor Color = FLinearColor::White;
-		bool bActive = false;
+		float Birth = 0.f;
+		bool bRightHand = true;
+		bool bGoldBody = false;
+		FVector End = FVector::ZeroVector;
+		float Speed = 4000.f;
+		float Scale = 1.f;
+		float Roll = 0.f;
 	};
 
-	enum class EPhase : uint8 { Idle, Raise, Draw, Slash, Hold, Shatter, Done };
+	/** One spirit fist: a clenched fist built from engine spheres, flying from a hand to its impact point. */
+	struct FFist
+	{
+		USceneComponent* Root = nullptr;
+		UStaticMeshComponent* Aura = nullptr;
+		UStaticMeshComponent* Ring = nullptr; // final fist only
+		UMaterialInstanceDynamic* MainMat = nullptr;
+		UMaterialInstanceDynamic* AccentMat = nullptr;
+		UMaterialInstanceDynamic* AuraMat = nullptr;
+		UMaterialInstanceDynamic* RingMat = nullptr;
+		FLinearColor MainColor = FLinearColor::White;
+		FLinearColor AccentColor = FLinearColor::White;
+		FVector Start = FVector::ZeroVector;
+		FVector End = FVector::ZeroVector;
+		float Birth = 0.f;
+		float Travel = 0.2f;
+		float ScaleStart = 0.4f;
+		float ScaleEnd = 1.f;
+		float Roll = 0.f;
+		bool bFinal = false;
+		bool bImpacted = false;
+		bool bHidden = false;
+	};
 
-	FPiece& AddPiece(EKind Kind, UStaticMesh* Mesh, float Birth, const FLinearColor& Color);
-	void AddBeam(EKind Kind, const FVector& Start, const FVector& End, float Thickness, float Birth, const FLinearColor& Color);
-	void SetColor(FPiece& P, float Intensity, float Alpha) const;
-
-	void GatherTargets(const FVector& Origin, float InRadius, TArray<APawn*>& OutTargets) const;
-	void SetInputLocked(bool bLocked);
-	void RestoreWorld();
-	void BuildScene();
-	void StartShatter();
-	void ApplyDamagePulse();
-	void UpdatePiece(FPiece& P, float Real);
-	void UpdatePostProcess(float Real);
-	void Finish();
-
-	/** Caster freeze (before the world freezes). */
 	void FreezeCaster();
 	void ThawCaster();
-	void StartCast();
+	void SetInputLocked(bool bLocked);
+	void DriveCaster();
+	void StartBarrage();
+	void FireFinal();
+	FFist& SpawnFist(const FVector& Start, const FVector& End, float Birth, float Travel, float ScaleStart, float ScaleEnd, float Roll, bool bGoldBody, bool bFinal);
+	void UpdateFist(FFist& F);
+	void Impact(FFist& F);
+	void ApplyHit(const FVector& Point, float Radius, float Damage, bool bHeavy);
+	void UpdateHandGlow();
+	void Finish();
+
+	AActor* PickTarget() const;
+	void GatherTargets(const FVector& Point, float Radius, TArray<AActor*>& Out) const;
+	FVector HandLocation(bool bRight) const;
 
 	UPROPERTY() TObjectPtr<UStaticMesh> CubeMesh;
 	UPROPERTY() TObjectPtr<UStaticMesh> ConeMesh;
 	UPROPERTY() TObjectPtr<UStaticMesh> SphereMesh;
 	UPROPERTY() TObjectPtr<UStaticMesh> CylinderMesh;
 	UPROPERTY() TObjectPtr<UMaterialInterface> FxMaterial;
-	UPROPERTY() TObjectPtr<UPostProcessComponent> PostProcess;
 	UPROPERTY() TObjectPtr<APawn> Caster;
+	UPROPERTY() TObjectPtr<UAnimMontage> Montage;
+	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> HandGlow;
+	UPROPERTY() TArray<TObjectPtr<UMaterialInstanceDynamic>> HandGlowMat;
+	UPROPERTY() TWeakObjectPtr<AActor> AimTarget;
+	UPROPERTY() TWeakObjectPtr<APlayerController> CasterPC;
 
-	TArray<FPiece> Pieces;
+	TArray<FFist> Fists;
+	TArray<FPlan> Plan;
+	int32 NextPlan = 0;
 
 	EPhase Phase = EPhase::Idle;
-	float Time = 0.f;          // real (undilated) seconds since Begin
-	float ShatterTime = -1.f;  // Time at which the cage shattered
-	FVector Center = FVector::ZeroVector;
-	float Radius = 400.f;
-	float CageHalf = 300.f;
-	float GroundZ = 0.f;
-	int32 PulsesDone = 0;
-	float NextPulseTime = 0.f;
-	float SavedGlobalDilation = 1.f;
-	float SavedCasterDilation = 1.f;
-	bool bDilationApplied = false;
+	float Time = 0.f;
+	bool bBarrageStarted = false;
+	bool bFinalFired = false;
 	bool bCasterFrozen = false;
+	bool bInputDisabled = false;
+	bool bSavedCanBeDamaged = true;
 	TEnumAsByte<EMovementMode> SavedMoveMode = MOVE_Walking;
 	uint8 SavedCustomMode = 0;
-	bool bInputDisabled = false;
-	TWeakObjectPtr<APlayerController> CasterPC;
 
-	// Tunables (real seconds)
-	/** Delay between pressing the button and the cast, caster held still. Keep within 0.5 - 1.0 s. */
-	static constexpr float RaiseDuration = 0.5f;
-	static constexpr float DrawDuration = 0.50f;
-	static constexpr float SlashDuration = 0.95f;
-	static constexpr float HoldDuration = 0.65f;
-	static constexpr float FadeDuration = 1.60f;
-	static constexpr float SlowDilation = 0.03f;
+	FVector StartLocation = FVector::ZeroVector;
+	FVector Facing = FVector::ForwardVector; // horizontal; the flip travels opposite to it
+	FVector Aim = FVector::ForwardVector;    // horizontal direction of the barrage
+	FVector TargetPoint = FVector::ZeroVector;
+	float MeleeDamage = 1.f;
+
+	// Tunables (seconds)
+	static constexpr float DriveDuration = 3.0f;      // capsule travel (flip + landing settle)
+	static constexpr float BarrageStart = 2.3f;       // hikite stance reached
+	static constexpr float BarrageDuration = 1.8f;
+	static constexpr float FinalTime = BarrageStart + BarrageDuration + 0.1f;
+	static constexpr float FinalTravel = 0.32f;
+	static constexpr float FinishTime = 4.85f;
+	static constexpr int32 NumFists = 38;
 };
