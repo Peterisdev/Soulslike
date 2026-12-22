@@ -359,8 +359,32 @@ void AFistBarrageActor::StartBarrage()
 			? Hit.ImpactPoint.Z : (Origin.Z - 90.f);
 	};
 
-	Plan.Reset();
+	// ---- Launch net: a regular lattice (equal spacing both ways) in a plane just behind the caster's T-pose.
+	// Cells that would touch the body or the outstretched arms are skipped, so the net flows around them.
+	constexpr float Cell = 80.f;          // spacing between neighbouring fist origins
+	constexpr float PlaneDepth = -45.f;   // behind the arms
+	constexpr float ArmZ = 52.f;          // arm height relative to the capsule centre
+	constexpr float ArmHalfZ = 12.f, ArmReach = 92.f;
+	constexpr float BodyHalfW = 32.f, BodyTop = 85.f, BodyBottom = -90.f;
+	constexpr float FistHalf = 32.f;
+	TArray<FVector2D> Cells; // (lateral, height)
+	for (int32 Row = -1; Row <= 3; ++Row)
+	{
+		const float Z = ArmZ + Cell * Row;
+		for (int32 Col = -4; Col <= 4; ++Col)
+		{
+			const float L = Cell * Col;
+			const bool bBody = FMath::Abs(L) < BodyHalfW + FistHalf && Z + FistHalf > BodyBottom && Z - FistHalf < BodyTop;
+			const bool bArms = FMath::Abs(Z - ArmZ) < ArmHalfZ + FistHalf && FMath::Abs(L) < ArmReach + FistHalf;
+			if (!bBody && !bArms) { Cells.Add(FVector2D(L, Z)); }
+		}
+	}
+	// One fixed shuffled order, repeated: a cell is only reused after every other cell, so fists alive together never share a spot.
 	SlotOrder.Reset();
+	for (int32 s = 0; s < Cells.Num(); ++s) { SlotOrder.Add(s); }
+	for (int32 s = SlotOrder.Num() - 1; s > 0; --s) { SlotOrder.Swap(s, FMath::RandRange(0, s)); }
+
+	Plan.Reset();
 	NextPlan = 0;
 	for (int32 i = 0; i < NumFists; ++i)
 	{
@@ -368,25 +392,10 @@ void AFistBarrageActor::StartBarrage()
 		const float K = static_cast<float>(i) / NumFists;
 		P.Birth = BarrageStart + BarrageDuration * FMath::Pow(K, 0.9f);
 		P.bAlt = (FMath::RandRange(0, 2) == 0);
-		P.Scale = FMath::FRandRange(0.72f, 1.12f); // 1/5 smaller than before
+		P.Scale = FMath::FRandRange(0.85f, 1.0f);
 
-		// Fists hang in a spaced grid close to the caster (2 sides x 3 columns x 4 rows x 2 depths).
-		// Slots are shuffled and only reused after a full cycle, so fists that are alive together never crowd each other.
-		if (SlotOrder.Num() == 0)
-		{
-			for (int32 s = 0; s < NumSlots; ++s) { SlotOrder.Add(s); }
-			for (int32 s = NumSlots - 1; s > 0; --s) { SlotOrder.Swap(s, FMath::RandRange(0, s)); }
-		}
-		const int32 Slot = SlotOrder.Pop();
-		const float Side = (Slot & 1) ? 1.f : -1.f;
-		const int32 Column = (Slot >> 1) % 3;
-		const int32 Row = ((Slot >> 1) / 3) % 4;
-		const int32 Layer = (Slot >> 1) / 12;
-		P.Start = Origin
-			+ Right * Side * (70.f + 65.f * Column + FMath::FRandRange(-6.f, 6.f))
-			+ Aim * (-80.f + 60.f * Layer + FMath::FRandRange(-6.f, 6.f))
-			+ FVector(0.f, 0.f, 65.f * Row + FMath::FRandRange(-6.f, 6.f));
-
+		const FVector2D& Cell2 = Cells[SlotOrder[i % SlotOrder.Num()]];
+		P.Start = Origin + Right * Cell2.X + Aim * PlaneDepth + FVector(0.f, 0.f, Cell2.Y);
 		// Each one fires dead straight at a point somewhere in the strip.
 		const float Lat = FMath::FRandRange(CenterLat - HalfWidth, CenterLat + HalfWidth);
 		const float Depth = BaseDepth + FMath::FRandRange(-110.f, 110.f);

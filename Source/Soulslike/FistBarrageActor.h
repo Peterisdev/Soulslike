@@ -115,7 +115,6 @@ private:
 	float Time = 0.f;
 	bool bBarrageStarted = false;
 	TArray<int32> SlotOrder;
-	static constexpr int32 NumSlots = 48;
 	bool bCasterFrozen = false;
 	bool bInputDisabled = false;
 	bool bSavedCanBeDamaged = true;
@@ -132,7 +131,7 @@ private:
 	static constexpr float FlipRate = 1.7f;           // animation / flip speed multiplier
 	static constexpr float DriveDuration = 3.0f;      // capsule travel in animation seconds (flip + landing settle)
 	static constexpr float BarrageStart = 1.4f;       // hikite stance reached (real seconds)
-	static constexpr float BarrageDuration = 1.6f;    // spread of the spawn times
+	static constexpr float BarrageDuration = 2.2f;    // spread of the spawn times
 	static constexpr float HoverTime = 0.4f;          // fists hang in the air before they fire
 	static constexpr float FistSpeed = 5500.f;
 	static constexpr float FinishTime = 4.5f;
