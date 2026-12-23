@@ -56,6 +56,7 @@ namespace
 	constexpr float FistMinSpeed = 450.f;      // uu/s: slower than this is not a strike
 	constexpr float FistRadius = 38.f;
 	constexpr float RehitDelay = 0.45f;        // seconds before the same target can be struck again
+	constexpr float ArmExtension = 48.f;       // cm shoulder-to-hand: the arm is (nearly) straight, so the fist is at the end of the punch, not winding up
 	constexpr float BlueprintGrace = 0.12f;    // wait this long to see if the Blueprint damages it first
 }
 
@@ -161,6 +162,7 @@ void UBlackFlashSubsystem::DetectPunches(float DeltaTime)
 	LastAttackTime = GetWorld()->GetRealTimeSeconds(); // an attack animation is playing right now
 
 	static const FName HandBones[2] = { FName(TEXT("hand_r")), FName(TEXT("hand_l")) };
+	static const FName ArmBones[2] = { FName(TEXT("upperarm_r")), FName(TEXT("upperarm_l")) };
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(PunchSweep), false, Player);
 	FCollisionObjectQueryParams Objects;
 	Objects.AddObjectTypesToQuery(ECC_Pawn);
@@ -171,7 +173,11 @@ void UBlackFlashSubsystem::DetectPunches(float DeltaTime)
 	for (int32 i = 0; i < 2; ++i)
 	{
 		const FVector Cur = Mesh->GetSocketLocation(HandBones[i]);
-		if (bHavePrevHands && FVector::Dist(PrevHand[i], Cur) / DeltaTime >= FistMinSpeed)
+		// A punch only connects once the arm is extended: the wind-up and the first frames of the swing are fast
+		// too, and would otherwise count as a hit the instant the button is pressed.
+		const bool bExtended = FVector::Dist(Mesh->GetSocketLocation(ArmBones[i]), Cur) >= ArmExtension;
+		const FVector Vel2D = FVector(Cur - PrevHand[i]).GetSafeNormal2D();
+		if (bHavePrevHands && bExtended && FVector::Dist(PrevHand[i], Cur) / DeltaTime >= FistMinSpeed)
 		{
 			TArray<FHitResult> Hits;
 			GetWorld()->SweepMultiByObjectType(Hits, PrevHand[i], Cur, FQuat::Identity, Objects, FCollisionShape::MakeSphere(FistRadius), Params);
@@ -179,6 +185,11 @@ void UBlackFlashSubsystem::DetectPunches(float DeltaTime)
 			{
 				AActor* Target = Hit.GetActor();
 				if (!Target || !Bound.Contains(Target))
+				{
+					continue;
+				}
+				// The fist must be travelling towards the target, not past or away from it.
+				if (FVector::DotProduct(Vel2D, (Target->GetActorLocation() - Cur).GetSafeNormal2D()) < 0.3f)
 				{
 					continue;
 				}
@@ -195,9 +206,12 @@ void UBlackFlashSubsystem::DetectPunches(float DeltaTime)
 				P.Damage = Damage;
 				// Roll the Black Flash right now, as the fist connects, so the effect is in sync with the hit
 				// instead of waiting for the Blueprint's damage event (which can arrive after the punch is over).
-				ContactRoll.Add(Target, Now);
+				// If the Blueprint's own hit already landed on this punch, its damage event has rolled the chance.
+				const double* BpHit = LastPlayerDamage.Find(Target);
+				const bool bBlueprintRolled = BpHit && (Now - *BpHit) < 0.45;
+				if (!bBlueprintRolled) { ContactRoll.Add(Target, Now); }
 				const bool bInReach = FVector::Dist(Target->GetActorLocation(), Player->GetActorLocation()) <= 450.f;
-				if (bInReach && CVarBFEnabled.GetValueOnGameThread() != 0 && Now - LastFlashTime >= 0.7)
+				if (bInReach && !bBlueprintRolled && CVarBFEnabled.GetValueOnGameThread() != 0 && Now - LastFlashTime >= 0.7)
 				{
 					const float Base = CVarBFChance.GetValueOnGameThread();
 					const bool bInZone = (Now - LastFlashTime) < 4.0;
