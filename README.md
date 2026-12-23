@@ -8,7 +8,7 @@ A third-person Soulslike combat and exploration project built in Unreal Engine 5
 
 ## 🎮 Features
 - **Soulslike Combat System**: Lock-on targeting with target cycling, stamina-managed attacks, dodges/rolls, and fluid character animations.
-- **Black Flash**: punches can land as a critical "Black Flash" — 2.5x damage, heavy knockback, a hit-stop, crackling black-and-red lightning and a screen flash. Landing hits in quick succession puts you "in the zone" with a higher chance.
+- **Black Flash**: punches can land as a critical "Black Flash" — 2.5x damage, heavy knockback, a hit-stop, crackling black-and-red lightning and custom impact frames (inverted, positive and red stills with a shockwave distortion and glitch slices). Landing hits in quick succession puts you "in the zone" with a higher chance.
 - **Fist Barrage (skill)**: spend skill energy to backflip, land in a T-pose and unleash a volley of 120 spirit fists from a spaced net around you onto the crowd in front of you.
 - **Skill Energy Gauge**: a 4-segment gauge fills as you land hits and Black Flashes and pays for the Fist Barrage.
 - **Health Bars & Scaling**: Elden Ring-style health bars for the player and enemies, with damage and health scaling.
