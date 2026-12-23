@@ -26,6 +26,14 @@ namespace BF
 	static constexpr int32 WaveBolts[NumWaves] = { 8, 7, 6, 4, 3, 2 };
 	static const FLinearColor WhiteHot(1.00f, 0.80f, 0.72f, 1.f);
 
+	// Keeps a direction out of the half-space behind the impact (towards the puncher and the camera).
+	static FVector AwayFrom(const FVector& Dir, const FVector& Forward)
+	{
+		const float D = FVector::DotProduct(Dir, Forward);
+		if (D >= 0.1f) { return Dir; }
+		return (Dir - Forward * D + Forward * FMath::FRandRange(0.1f, 0.5f)).GetSafeNormal();
+	}
+
 	static float EaseOut(float X) { X = FMath::Clamp(X, 0.f, 1.f); return 1.f - FMath::Cube(1.f - X); }
 }
 
@@ -151,7 +159,7 @@ void ABlackFlashActor::AddBolt(const FVector& Dir, float Length, float Birth, fl
 	for (int32 b = 0; b < 2; ++b)
 	{
 		const int32 From = FMath::RandRange(2, Main.Num() - 3);
-		const FVector BranchDir = (Dir + FMath::VRand() * 0.9f).GetSafeNormal();
+		const FVector BranchDir = AwayFrom((Dir + FMath::VRand() * 0.9f).GetSafeNormal(), Forward);
 		TArray<FVector> Branch;
 		MakeJaggedLine(Main[From], Main[From] + BranchDir * Length * FMath::FRandRange(0.3f, 0.5f), 2, 0.26f, Branch);
 		AddPolyline(Branch, Width * 0.6f, Birth + From * 0.004f, Life * 0.85f, false);
@@ -166,6 +174,7 @@ void ABlackFlashActor::SpawnWave(int32 WaveIndex)
 	{
 		FVector Dir = FMath::VRand();
 		if (i % 2 == 0) { Dir = (Forward + Dir * 0.7f).GetSafeNormal(); } // half of them drive along the punch
+		Dir = AwayFrom(Dir, Forward);
 		const float Length = FMath::FRandRange(220.f, WaveIndex < 2 ? 680.f : 460.f);
 		const float Life = (WaveIndex == 0) ? FMath::FRandRange(0.2f, 0.32f) : FMath::FRandRange(0.1f, 0.19f);
 		AddBolt(Dir, Length, Time + FMath::FRandRange(0.f, 0.012f), Life, FMath::FRandRange(1.6f, 2.7f));
@@ -220,7 +229,7 @@ void ABlackFlashActor::Begin(const FVector& Location, const FVector& Direction)
 		FPiece& S = AddPiece(EKind::Spark, CubeMesh, FMath::FRandRange(0.f, 0.03f), FMath::FRandRange(0.28f, 0.6f),
 			bRed ? HotRed : Black, bRed ? 14.f : 1.f, 1.f);
 		S.A = Origin;
-		S.Vel = FMath::VRand() * FMath::FRandRange(500.f, 1900.f) + Forward * 450.f;
+		S.Vel = AwayFrom(FMath::VRand(), Forward) * FMath::FRandRange(500.f, 1900.f) + Forward * 450.f;
 		S.Width = FMath::FRandRange(26.f, 80.f); // streak length
 	}
 
@@ -287,22 +296,22 @@ void ABlackFlashActor::UpdatePiece(FPiece& P, float Real)
 		// Punches out in a few frames, then collapses to nothing.
 		const float Grow = EaseOut(T / 0.06f);
 		const float Collapse = (K < 0.35f) ? 1.f : 1.f - EaseOut((K - 0.35f) / 0.65f);
-		const float D = 170.f * Grow * Collapse;
-		P.Comp->SetWorldLocationAndRotation(Origin, FQuat::Identity);
+		const float D = 140.f * Grow * Collapse;
+		P.Comp->SetWorldLocationAndRotation(Origin + Forward * 30.f, FQuat::Identity);
 		P.Comp->SetWorldScale3D(FVector(FMath::Max(D, 0.1f) / 100.f));
 		break;
 	}
 	case EKind::Shell:
 	{
-		const float D = FMath::Lerp(120.f, 480.f, EaseOut(K));
-		P.Comp->SetWorldLocationAndRotation(Origin, FQuat::Identity);
+		const float D = FMath::Lerp(90.f, 320.f, EaseOut(K));
+		P.Comp->SetWorldLocationAndRotation(Origin + Forward * (D * 0.3f), FQuat::Identity); // grows away from the puncher
 		P.Comp->SetWorldScale3D(FVector(D / 100.f));
 		Alpha *= 1.f - K;
 		break;
 	}
 	case EKind::Ring:
 	{
-		const float R = 40.f + EaseOut(K) * 300.f;
+		const float R = 30.f + EaseOut(K) * 250.f;
 		const FVector A = Origin + (P.Vel * FMath::Cos(P.B.X) + P.Spin * FMath::Sin(P.B.X)) * R;
 		const FVector B = Origin + (P.Vel * FMath::Cos(P.B.Y) + P.Spin * FMath::Sin(P.B.Y)) * R;
 		PlaceBeam(P, A, B, P.Width * (1.f - K), 1.f);

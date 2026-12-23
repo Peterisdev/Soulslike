@@ -275,8 +275,8 @@ void UBlackFlashSubsystem::Proc(AActor* Target, float Damage, AController* Insti
 	const APawn* Player = PC ? PC->GetPawn() : nullptr;
 	const FVector Dir = Player ? (Target->GetActorLocation() - Player->GetActorLocation()).GetSafeNormal() : Target->GetActorForwardVector();
 
-	// Impact point: on the target, on the side facing the puncher, around chest height.
-	const FVector Where = Target->GetActorLocation() - Dir * 40.f + FVector(0, 0, 30.f);
+	// Impact point: the middle of the target at chest height, so the burst sits well away from the puncher.
+	const FVector Where = Target->GetActorLocation() + FVector(0, 0, 30.f);
 
 	FActorSpawnParameters Params;
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
