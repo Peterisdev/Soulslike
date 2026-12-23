@@ -34,6 +34,13 @@ CrashReportClient/
 .DS_Store
 Thumbs.db
 
-# Unused duplicate/demo content (kept locally, not pushed)
-Content/Characters/Mannequins/
+# Unused demo maps (kept locally, not pushed)
 Content/SuperheroFlight/Maps/
+
+# Local tooling and scratch content (not part of the game)
+.mcp.json
+Plugins/UE_MCP_Bridge/
+Content/KimodoTest/
+
+# Packaged builds
+Builds/
