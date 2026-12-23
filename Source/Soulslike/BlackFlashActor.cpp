@@ -159,7 +159,7 @@ void ABlackFlashActor::AddBolt(const FVector& Dir, float Length, float Birth, fl
 	for (int32 b = 0; b < 2; ++b)
 	{
 		const int32 From = FMath::RandRange(2, Main.Num() - 3);
-		const FVector BranchDir = AwayFrom((Dir + FMath::VRand() * 0.9f).GetSafeNormal(), Forward);
+		const FVector BranchDir = BF::AwayFrom((Dir + FMath::VRand() * 0.9f).GetSafeNormal(), Forward);
 		TArray<FVector> Branch;
 		MakeJaggedLine(Main[From], Main[From] + BranchDir * Length * FMath::FRandRange(0.3f, 0.5f), 2, 0.26f, Branch);
 		AddPolyline(Branch, Width * 0.6f, Birth + From * 0.004f, Life * 0.85f, false);
