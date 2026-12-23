@@ -133,6 +133,10 @@ void UBlackFlashSubsystem::BindDamageTargets()
 	{
 		if (!It.Key().IsValid()) { It.RemoveCurrent(); }
 	}
+	for (auto It = ContactRoll.CreateIterator(); It; ++It)
+	{
+		if (!It.Key().IsValid()) { It.RemoveCurrent(); }
+	}
 	for (auto It = LastPunchContact.CreateIterator(); It; ++It)
 	{
 		if (!It.Key().IsValid()) { It.RemoveCurrent(); }
@@ -141,8 +145,8 @@ void UBlackFlashSubsystem::BindDamageTargets()
 
 void UBlackFlashSubsystem::DetectPunches(float DeltaTime)
 {
-	const APlayerController* PC = GetWorld()->GetFirstPlayerController();
-	const ACharacter* Player = PC ? Cast<ACharacter>(PC->GetPawn()) : nullptr;
+	APlayerController* PC = GetWorld()->GetFirstPlayerController();
+	ACharacter* Player = PC ? Cast<ACharacter>(PC->GetPawn()) : nullptr;
 	USkeletalMeshComponent* Mesh = Player ? Player->GetMesh() : nullptr;
 	UAnimInstance* Anim = Mesh ? Mesh->GetAnimInstance() : nullptr;
 	const UAnimMontage* Montage = Anim ? Anim->GetCurrentActiveMontage() : nullptr;
@@ -189,6 +193,21 @@ void UBlackFlashSubsystem::DetectPunches(float DeltaTime)
 				P.Contact = Now;
 				P.Due = Now + BlueprintGrace;
 				P.Damage = Damage;
+				// Roll the Black Flash right now, as the fist connects, so the effect is in sync with the hit
+				// instead of waiting for the Blueprint's damage event (which can arrive after the punch is over).
+				ContactRoll.Add(Target, Now);
+				const bool bInReach = FVector::Dist(Target->GetActorLocation(), Player->GetActorLocation()) <= 450.f;
+				if (bInReach && CVarBFEnabled.GetValueOnGameThread() != 0 && Now - LastFlashTime >= 0.7)
+				{
+					const float Base = CVarBFChance.GetValueOnGameThread();
+					const bool bInZone = (Now - LastFlashTime) < 4.0;
+					const float Chance = bInZone ? FMath::Min(0.4f, Base * 2.5f) : Base;
+					if (FMath::FRand() <= Chance)
+					{
+						LastFlashTime = Now;
+						Proc(Target, Damage, PC, Player);
+					}
+				}
 			}
 		}
 		PrevHand[i] = Cur;
@@ -273,6 +292,15 @@ void UBlackFlashSubsystem::HandleAnyDamage(AActor* DamagedActor, float Damage, c
 		{
 			const float Melee = SoulslikeUtil::GetPlayerMeleeDamage(Player);
 			Res->AddEnergy(5.f * FMath::Clamp(Damage / FMath::Max(Melee, 0.01f), 0.5f, 3.f));
+		}
+	}
+
+	// The chance for this punch was already rolled the instant the fist connected (see DetectPunches).
+	if (const double* Rolled = ContactRoll.Find(DamagedActor))
+	{
+		if (Now - *Rolled < 0.6)
+		{
+			return;
 		}
 	}
 

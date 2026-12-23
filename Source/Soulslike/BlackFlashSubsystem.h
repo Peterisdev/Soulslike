@@ -52,6 +52,7 @@ private:
 	TSet<TWeakObjectPtr<AActor>> Bound;
 	TMap<TWeakObjectPtr<AActor>, double> LastPlayerDamage; // last time regular damage from the player reached an actor
 	TMap<TWeakObjectPtr<AActor>, double> LastPunchContact;
+	TMap<TWeakObjectPtr<AActor>, double> ContactRoll; // when the Black Flash chance was last rolled for a target, at the moment the fist connected
 	TArray<FPendingPunch> Pending;
 	FVector PrevHand[2] = { FVector::ZeroVector, FVector::ZeroVector };
 	bool bHavePrevHands = false;
