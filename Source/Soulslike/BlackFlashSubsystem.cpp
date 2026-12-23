@@ -57,9 +57,44 @@ namespace
 	constexpr float FistRadius = 38.f;
 	constexpr float RehitDelay = 0.45f;        // seconds before the same target can be struck again
 	constexpr float ArmExtension = 42.f;       // cm shoulder-to-hand: the arm is (nearly) straight, so the fist is at the end of the punch, not winding up
-	constexpr float FistTouchDist = 24.f;      // cm from the wrist to the target's collision: the fist is actually touching it
+	constexpr float FistTouchDist = 4.f;       // cm gap between the fist's surface and the enemy's body at which it counts as touching
+	constexpr float FistSize = 8.f;            // cm: radius of the fist around the hand point
+	constexpr float PunchForward = 40.f;       // cm the fist must be in front of the player: a punch is only landing at the end of the swing      // cm from the wrist to the target's collision: the fist is actually touching it
 	constexpr float BlueprintGrace = 0.12f;    // wait this long to see if the Blueprint damages it first
-}
+
+	// Gap in cm between a point (the fist) and the enemy's actual body: the distance to its skeleton's bone
+	// segments minus their thickness. The capsule is much bigger than the visible body, so it can't be used
+	// to tell when a fist really touches. Negative = inside the body. Returns a huge value if there is no skeleton.
+	float DistanceToBody(const ACharacter* Enemy, const FVector& P)
+	{
+		struct FSeg { const TCHAR* Bone; float Radius; };
+		static const FSeg Segs[] = {
+			{ TEXT("spine_01"), 19.f }, { TEXT("spine_02"), 19.f }, { TEXT("spine_03"), 19.f }, { TEXT("spine_04"), 19.f },
+			{ TEXT("spine_05"), 18.f }, { TEXT("neck_01"), 8.f }, { TEXT("head"), 12.f },
+			{ TEXT("upperarm_l"), 8.f }, { TEXT("upperarm_r"), 8.f }, { TEXT("lowerarm_l"), 7.f }, { TEXT("lowerarm_r"), 7.f },
+			{ TEXT("hand_l"), 7.f }, { TEXT("hand_r"), 7.f },
+			{ TEXT("thigh_l"), 11.f }, { TEXT("thigh_r"), 11.f }, { TEXT("calf_l"), 8.f }, { TEXT("calf_r"), 8.f },
+			{ TEXT("foot_l"), 7.f }, { TEXT("foot_r"), 7.f } };
+		const USkeletalMeshComponent* M = Enemy ? Enemy->GetMesh() : nullptr;
+		float Best = TNumericLimits<float>::Max();
+		if (!M)
+		{
+			return Best;
+		}
+		for (const FSeg& S : Segs)
+		{
+			const FName Bone(S.Bone);
+			if (M->GetBoneIndex(Bone) == INDEX_NONE)
+			{
+				continue;
+			}
+			const FName Parent = M->GetParentBone(Bone);
+			const FVector B = M->GetBoneLocation(Bone, EBoneSpaces::WorldSpace);
+			const FVector A = Parent.IsNone() ? B : M->GetBoneLocation(Parent, EBoneSpaces::WorldSpace);
+			Best = FMath::Min(Best, FMath::PointDistToSegment(P, A, B) - S.Radius);
+		}
+		return Best;
+	}}
 
 bool UBlackFlashSubsystem::ShouldCreateSubsystem(UObject* Outer) const
 {
@@ -185,7 +220,10 @@ void UBlackFlashSubsystem::DetectPunches(float DeltaTime)
 		// too, and would otherwise count as a hit the instant the button is pressed.
 		const bool bExtended = FVector::Dist(Mesh->GetSocketLocation(ArmBones[i]), Cur) >= ArmExtension;
 		const FVector Vel2D = FVector(Cur - PrevHand[i]).GetSafeNormal2D();
-		if (bHavePrevHands && bExtended && FVector::Dist(PrevHand[i], Cur) / DeltaTime >= FistMinSpeed)
+		const bool bForward = FVector::DotProduct(Cur - Player->GetActorLocation(), Player->GetActorForwardVector()) >= PunchForward;
+		// The fist's own surface point, a little beyond the wrist along the forearm.
+		const FVector Fist = Cur + (Cur - Mesh->GetSocketLocation(i == 0 ? FName(TEXT("lowerarm_r")) : FName(TEXT("lowerarm_l")))).GetSafeNormal() * FistSize;
+		if (bHavePrevHands && bExtended && bForward && FVector::Dist(PrevHand[i], Cur) / DeltaTime >= FistMinSpeed)
 		{
 			TArray<FHitResult> Hits;
 			GetWorld()->SweepMultiByObjectType(Hits, PrevHand[i], Cur, FQuat::Identity, Objects, FCollisionShape::MakeSphere(FistRadius), Params);
@@ -209,11 +247,17 @@ void UBlackFlashSubsystem::DetectPunches(float DeltaTime)
 					float TouchDist = TNumericLimits<float>::Max();
 					if (HitComp && !(Rolled && Now - *Rolled < RehitDelay))
 					{
-						FVector Closest;
-						for (const FVector& Probe : { Cur, (PrevHand[i] + Cur) * 0.5f })
+						// Against the enemy's real body (bones) when it has a skeleton; otherwise its collision, a tight margin.
+						const float BodyGap = DistanceToBody(Cast<ACharacter>(Target), Fist);
+						if (BodyGap < TNumericLimits<float>::Max())
 						{
-							const float D = HitComp->GetClosestPointOnCollision(Probe, Closest);
-							if (D >= 0.f) { TouchDist = FMath::Min(TouchDist, D); }
+							TouchDist = BodyGap - FistSize;
+						}
+						else
+						{
+							FVector Closest;
+							const float D = HitComp->GetClosestPointOnCollision(Fist, Closest);
+							if (D >= 0.f) { TouchDist = D - FistSize; }
 						}
 					}
 					if (TouchDist <= FistTouchDist)
