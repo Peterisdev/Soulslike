@@ -21,9 +21,10 @@ namespace BF
 	static const FLinearColor Crimson(0.80f, 0.00f, 0.03f, 1.f);
 
 	// Lightning is re-rolled in quick bursts, which is what makes it crackle instead of sit there.
-	static constexpr int32 NumWaves = 4;
-	static constexpr float WaveTime[NumWaves] = { 0.00f, 0.055f, 0.12f, 0.20f };
-	static constexpr int32 WaveBolts[NumWaves] = { 7, 6, 5, 3 };
+	static constexpr int32 NumWaves = 6;
+	static constexpr float WaveTime[NumWaves] = { 0.00f, 0.04f, 0.085f, 0.14f, 0.21f, 0.30f };
+	static constexpr int32 WaveBolts[NumWaves] = { 8, 7, 6, 4, 3, 2 };
+	static const FLinearColor WhiteHot(1.00f, 0.80f, 0.72f, 1.f);
 
 	static float EaseOut(float X) { X = FMath::Clamp(X, 0.f, 1.f); return 1.f - FMath::Cube(1.f - X); }
 }
@@ -121,17 +122,29 @@ void ABlackFlashActor::AddPolyline(const TArray<FVector>& Points, float RootWidt
 		const float W = RootWidth * Taper;
 		const float SegBirth = Birth + k * 0.004f; // the bolt "draws" outward in a few milliseconds
 		// Black body of the bolt, wider than the glow so the red reads as an edge.
+		// Wide soft red glow around the main bolts of the first waves (the blinding part of the flash).
+		if (bHotCore && Birth < 0.12f)
+		{
+			FPiece& Glow = AddPiece(EKind::Beam, CubeMesh, SegBirth, Life, Red, 9.f, 0.28f);
+			Glow.A = Points[k]; Glow.B = Points[k + 1]; Glow.Width = W * 6.5f;
+		}
 		FPiece& Body = AddPiece(EKind::Beam, CubeMesh, SegBirth, Life, Black, 1.f, 0.95f);
-		Body.A = Points[k]; Body.B = Points[k + 1]; Body.Width = W * 2.4f;
-		FPiece& Core = AddPiece(EKind::Beam, CubeMesh, SegBirth, Life, bHotCore ? HotRed : Red, bHotCore ? 20.f : 13.f, 1.f);
-		Core.A = Points[k]; Core.B = Points[k + 1]; Core.Width = W;
+		Body.A = Points[k]; Body.B = Points[k + 1]; Body.Width = W * 2.6f;
+		FPiece& Core = AddPiece(EKind::Beam, CubeMesh, SegBirth, Life, bHotCore ? HotRed : Red, bHotCore ? 38.f : 22.f, 1.f);
+		Core.A = Points[k]; Core.B = Points[k + 1]; Core.Width = W * 1.15f;
+		if (bHotCore)
+		{
+			// White-hot filament down the middle: the part that actually looks like electricity.
+			FPiece& Hot = AddPiece(EKind::Beam, CubeMesh, SegBirth, Life, WhiteHot, 48.f, 1.f);
+			Hot.A = Points[k]; Hot.B = Points[k + 1]; Hot.Width = W * 0.38f;
+		}
 	}
 }
 
 void ABlackFlashActor::AddBolt(const FVector& Dir, float Length, float Birth, float Life, float Width)
 {
 	TArray<FVector> Main;
-	MakeJaggedLine(Origin, Origin + Dir * Length, 3, 0.16f, Main);
+	MakeJaggedLine(Origin, Origin + Dir * Length, 3, 0.21f, Main);
 	AddPolyline(Main, Width, Birth, Life, true);
 
 	// Forks: a couple of thinner, shorter branches off the main run.
@@ -140,8 +153,8 @@ void ABlackFlashActor::AddBolt(const FVector& Dir, float Length, float Birth, fl
 		const int32 From = FMath::RandRange(2, Main.Num() - 3);
 		const FVector BranchDir = (Dir + FMath::VRand() * 0.9f).GetSafeNormal();
 		TArray<FVector> Branch;
-		MakeJaggedLine(Main[From], Main[From] + BranchDir * Length * FMath::FRandRange(0.25f, 0.4f), 2, 0.2f, Branch);
-		AddPolyline(Branch, Width * 0.55f, Birth + From * 0.004f, Life * 0.85f, false);
+		MakeJaggedLine(Main[From], Main[From] + BranchDir * Length * FMath::FRandRange(0.3f, 0.5f), 2, 0.26f, Branch);
+		AddPolyline(Branch, Width * 0.6f, Birth + From * 0.004f, Life * 0.85f, false);
 	}
 }
 
@@ -153,9 +166,9 @@ void ABlackFlashActor::SpawnWave(int32 WaveIndex)
 	{
 		FVector Dir = FMath::VRand();
 		if (i % 2 == 0) { Dir = (Forward + Dir * 0.7f).GetSafeNormal(); } // half of them drive along the punch
-		const float Length = FMath::FRandRange(170.f, WaveIndex == 0 ? 520.f : 380.f);
-		const float Life = (WaveIndex == 0) ? FMath::FRandRange(0.16f, 0.26f) : FMath::FRandRange(0.09f, 0.17f);
-		AddBolt(Dir, Length, Time + FMath::FRandRange(0.f, 0.012f), Life, FMath::FRandRange(1.0f, 1.7f));
+		const float Length = FMath::FRandRange(220.f, WaveIndex < 2 ? 680.f : 460.f);
+		const float Life = (WaveIndex == 0) ? FMath::FRandRange(0.2f, 0.32f) : FMath::FRandRange(0.1f, 0.19f);
+		AddBolt(Dir, Length, Time + FMath::FRandRange(0.f, 0.012f), Life, FMath::FRandRange(1.6f, 2.7f));
 	}
 }
 
@@ -300,7 +313,7 @@ void ABlackFlashActor::UpdatePiece(FPiece& P, float Real)
 	{
 		PlaceBeam(P, P.A, P.B, P.Width, EaseOut(T / 0.025f));
 		// Electric flicker: brightness jumps around, and the bolt is gone before it can look static.
-		Intensity *= 0.55f + 0.45f * FMath::Sin(Time * 150.f + P.Seed * 37.f);
+		Intensity *= 0.6f + 0.4f * FMath::Sin(Time * 260.f + P.Seed * 37.f);
 		Alpha *= (K < 0.55f) ? 1.f : 1.f - (K - 0.55f) / 0.45f;
 		break;
 	}
@@ -361,7 +374,7 @@ void ABlackFlashActor::Tick(float DeltaSeconds)
 		S.ColorSaturation = FVector4(0.55f, 0.30f, 0.30f, 1.f);
 		S.VignetteIntensity = 1.8f;
 		S.SceneFringeIntensity = 3.f;
-		S.BloomIntensity = 3.f;
+		S.BloomIntensity = 5.f;
 		PostProcess->BlendWeight = FMath::Exp(-(Time - 0.06f) * 4.5f);
 	}
 
