@@ -84,6 +84,6 @@ private:
 	float SavedDilation = 1.f;
 
 	static constexpr float TotalDuration = 1.0f;
-	static constexpr float HitStopDuration = 0.12f;
+	static constexpr float HitStopDuration = 0.18f;
 	static constexpr float HitStopDilation = 0.04f;
 };

@@ -21,6 +21,7 @@ static TAutoConsoleVariable<float> CVarBFDebugPhase(
 
 namespace BF
 {
+	constexpr float FramesEnd = 0.20f; // end of the three impact stills (real seconds)
 	static const FLinearColor Black(0.f, 0.f, 0.f, 1.f);
 	static const FLinearColor Red(1.00f, 0.06f, 0.05f, 1.f);
 	static const FLinearColor HotRed(1.00f, 0.30f, 0.25f, 1.f);
@@ -383,10 +384,11 @@ void ABlackFlashActor::UpdateImpactFrames()
 	// Three stills in the first ~0.11 s, like an anime impact frame: inverted, then positive, then red.
 	// All three are built from the shockwave-distorted, glitch-sliced scene, so the silhouettes are warped.
 	float FrameMix = 0.f, Invert = 0.f, RedMix = 0.f;
-	if (Time < 0.040f)      { FrameMix = 1.f; Invert = 1.f; }
-	else if (Time < 0.075f) { FrameMix = 1.f; }
-	else if (Time < 0.115f) { FrameMix = 1.f; RedMix = 1.f; }
-	else                    { FrameMix = 1.f - BF::EaseOut((Time - 0.115f) / 0.07f); RedMix = 1.f; }
+	// Stills: 0.06 + 0.06 + 0.08 s, then a 0.10 s dissolve. Short enough that combat stays snappy.
+	if (Time < 0.060f)      { FrameMix = 1.f; Invert = 1.f; }
+	else if (Time < 0.120f) { FrameMix = 1.f; }
+	else if (Time < BF::FramesEnd) { FrameMix = 1.f; RedMix = 1.f; }
+	else                    { FrameMix = 1.f - BF::EaseOut((Time - BF::FramesEnd) / 0.10f); RedMix = 1.f; }
 
 	const float Decay = FMath::Exp(-Time * 5.f);
 	ImpactMID->SetScalarParameterValue(TEXT("FrameMix"), FrameMix);
@@ -396,7 +398,7 @@ void ABlackFlashActor::UpdateImpactFrames()
 	ImpactMID->SetScalarParameterValue(TEXT("Ring"), Time * 2.4f);
 	ImpactMID->SetScalarParameterValue(TEXT("Slice"), FMath::Exp(-Time * 16.f));
 	ImpactMID->SetScalarParameterValue(TEXT("CA"), FMath::Exp(-Time * 7.f));
-	ImpactMID->SetScalarParameterValue(TEXT("EdgeGlow"), Time < 0.115f ? 0.f : FMath::Clamp(1.f - (Time - 0.115f) / 0.45f, 0.f, 1.f));
+	ImpactMID->SetScalarParameterValue(TEXT("EdgeGlow"), Time < BF::FramesEnd ? 0.f : FMath::Clamp(1.f - (Time - BF::FramesEnd) / 0.55f, 0.f, 1.f));
 }
 
 void ABlackFlashActor::Tick(float DeltaSeconds)
@@ -425,8 +427,7 @@ void ABlackFlashActor::Tick(float DeltaSeconds)
 	// Screen: impact frames (custom post-process material), then a drop into dark red that fades over the effect.
 	UpdateImpactFrames();
 	FPostProcessSettings& S = PostProcess->Settings;
-	constexpr float FramesEnd = 0.115f;
-	if (Time < FramesEnd)
+	if (Time < BF::FramesEnd)
 	{
 		// Neutral grade: the frames read their silhouettes from the plain scene.
 		S.ColorGain = FVector4(1.f, 1.f, 1.f, 1.f);
@@ -443,7 +444,7 @@ void ABlackFlashActor::Tick(float DeltaSeconds)
 		S.VignetteIntensity = 1.8f;
 		S.SceneFringeIntensity = 3.f;
 		S.BloomIntensity = 5.f;
-		PostProcess->BlendWeight = FMath::Exp(-(Time - FramesEnd) * 4.5f);
+		PostProcess->BlendWeight = FMath::Exp(-(Time - BF::FramesEnd) * 4.5f);
 	}
 	if (Time >= TotalDuration && Dbg < 0.f)
 	{
