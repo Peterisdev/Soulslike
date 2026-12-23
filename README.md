@@ -54,14 +54,6 @@ Download the zip from the [latest release](https://github.com/Peterisdev/Soulsli
 4. Open the main combat level: `Content/Variant_Combat/Lvl_Combat`
 5. Press **Play (Alt + P)** to test in the viewport.
 
-### Making a packaged Windows build
-```bat
-Engine\Build\BatchFiles\RunUAT.bat BuildCookRun -project="<path>\Soulslike.uproject" -noP4 -platform=Win64 -clientconfig=Shipping ^
-  -cook -build -stage -pak -iostore -compressed -package -archive -archivedirectory="<output>" ^
-  -map=/Game/Variant_Combat/Lvl_Combat -nodebuginfo
-```
-Only the combat level and what it references are cooked, and the pak/IoStore data is compressed, so the build stays small without lowering texture or mesh quality.
-
 ---
 
 ## 🕹️ Controls (Default)
