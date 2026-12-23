@@ -237,6 +237,8 @@ void AFistBarrageActor::Begin(APawn* InCaster)
 	}
 
 	RiftMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/FistBarrage/M_SpaceCrack.M_SpaceCrack"));
+	TrailMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/FistBarrage/M_SpiritTrail.M_SpiritTrail"));
+	GlowMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/FistBarrage/M_SpiritGlow.M_SpiritGlow"));
 	FistMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/FistBarrage/SM_SpiritFistMesh.SM_SpiritFistMesh"));
 	if (!FistMesh)
 	{
@@ -433,8 +435,8 @@ AFistBarrageActor::FFist* AFistBarrageActor::CreateFist()
 	UMaterialInterface* Solid = FistMaterial ? FistMaterial.Get() : FxMaterial.Get();
 	F.MainMat = UMaterialInstanceDynamic::Create(Solid, this);
 	F.AccentMat = UMaterialInstanceDynamic::Create(Solid, this);
-	F.AuraMat = UMaterialInstanceDynamic::Create(FxMaterial, this);
-	F.TrailMat = UMaterialInstanceDynamic::Create(FxMaterial, this);
+	F.AuraMat = UMaterialInstanceDynamic::Create(GlowMaterial ? GlowMaterial.Get() : FxMaterial.Get(), this);
+	F.TrailMat = UMaterialInstanceDynamic::Create(TrailMaterial ? TrailMaterial.Get() : FxMaterial.Get(), this);
 	F.PortalMat = UMaterialInstanceDynamic::Create(RiftMaterial ? RiftMaterial.Get() : FxMaterial.Get(), this);
 
 	auto Add = [&](USceneComponent* Parent, UStaticMesh* Mesh, UMaterialInstanceDynamic* Mat, const FVector& LocU, const FRotator& Rot, const FVector& ScaleU) -> UStaticMeshComponent*
@@ -460,7 +462,16 @@ AFistBarrageActor::FFist* AFistBarrageActor::CreateFist()
 	{
 		// The real closed-fist model: knuckles point along +X, about 73 x 60 x 60 cm at scale 1.
 		Add(F.Root, FistMesh, F.MainMat, FVector::ZeroVector, FRotator::ZeroRotator, FVector(100.f / U));
-		Add(F.Root, CylinderMesh, F.TrailMat, FVector(-1.25f, 0.f, 0.f), FRotator(90.f, 0.f, 0.f), FVector(0.45f, 0.45f, 1.2f)); // spirit forearm, constant size
+		if (TrailMaterial && PlaneMesh)
+		{
+			// A soft, tapering streak made of two crossed planes (not a solid tube): it fades out towards its tail.
+			Add(F.Root, PlaneMesh, F.TrailMat, FVector(-1.40f, 0.f, 0.f), FRotator::ZeroRotator, FVector(1.5f, 0.75f, 1.f));
+			Add(F.Root, PlaneMesh, F.TrailMat, FVector(-1.40f, 0.f, 0.f), FRotator(0.f, 0.f, 90.f), FVector(1.5f, 0.75f, 1.f));
+		}
+		else
+		{
+			Add(F.Root, CylinderMesh, F.TrailMat, FVector(-1.25f, 0.f, 0.f), FRotator(90.f, 0.f, 0.f), FVector(0.45f, 0.45f, 1.2f)); // spirit forearm, constant size
+		}
 	}
 	else
 	{
@@ -521,7 +532,7 @@ AFistBarrageActor::FFist* AFistBarrageActor::ActivateFist(const FPlan& P)
 	F->AccentMat->SetVectorParameterValue(TEXT("Base"), FLinearColor(0.02f, 0.f, 0.f));
 	F->AccentMat->SetVectorParameterValue(TEXT("Glow"), AccentGlow);
 	F->AccentMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(Red.R * 8.f, Red.G * 8.f, Red.B * 8.f, 1.f));
-	F->TrailMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(Red.R * 3.f, Red.G * 3.f, Red.B * 3.f, 0.28f));
+	F->TrailMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(HotRed.R * 1.3f, HotRed.G * 1.3f, HotRed.B * 1.3f, TrailMaterial ? 0.85f : 0.28f));
 	return F;
 }
 
@@ -557,7 +568,7 @@ void AFistBarrageActor::UpdateFist(FFist& F)
 		F.Aura->SetVisibility(true);
 		F.Aura->SetWorldLocation(F.End);
 		F.Aura->SetWorldScale3D(FVector((0.9f + 2.4f * EaseOut(K)) * (U / 100.f) * S));
-		F.AuraMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(HotRed.R * 3.f, HotRed.G * 3.f, HotRed.B * 3.f, 0.5f * (1.f - K)));
+		F.AuraMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(HotRed.R * 3.f, HotRed.G * 3.f, HotRed.B * 3.f, (GlowMaterial ? 0.9f : 0.5f) * (1.f - K)));
 		return;
 	}
 
@@ -576,7 +587,7 @@ void AFistBarrageActor::UpdateFist(FFist& F)
 	F.Root->SetWorldScale3D(FVector(S));
 	F.Aura->SetWorldLocation(Pos);
 	F.Aura->SetWorldScale3D(FVector(1.9f * (U / 100.f) * S));
-	F.AuraMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(Red.R * 1.6f, Red.G * 1.6f, Red.B * 1.6f, FlightT > 0.f ? 0.12f : 0.08f));
+	F.AuraMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(Red.R * 1.6f, Red.G * 1.6f, Red.B * 1.6f, FlightT > 0.f ? (GlowMaterial ? 0.30f : 0.12f) : (GlowMaterial ? 0.22f : 0.08f)));
 
 	// Ripple left at the spawn point: opens, holds while the fist hovers, closes when it fires.
 	const float PortalAlpha = FMath::Clamp(0.55f * (T < HoverTime ? 1.f : 1.f - (T - HoverTime) / 0.2f), 0.f, 0.55f);
@@ -588,7 +599,7 @@ void AFistBarrageActor::UpdateFist(FFist& F)
 		F.Portal->SetWorldLocationAndRotation(F.Start - Dir * (0.95f * U * S), RiftQuat);
 		F.Portal->SetWorldScale3D(FVector(D, D, 1.f));
 		F.PortalMat->SetScalarParameterValue(TEXT("Seed"), F.RiftSeed);
-		F.PortalMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(HotRed.R * 4.f, HotRed.G * 4.f, HotRed.B * 4.f, PortalAlpha / 0.55f));
+		F.PortalMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(HotRed.R * 1.8f, HotRed.G * 1.8f, HotRed.B * 1.8f, PortalAlpha / 0.55f));
 	}
 	else
 	{

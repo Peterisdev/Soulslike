@@ -37,6 +37,11 @@ static TAutoConsoleVariable<int32> CVarBFDebugCapture(
 	TEXT("Developer: 1 = once the level has settled, preview a Black Flash and save a screenshot of it (use with bf.DebugPhase to freeze a moment)."),
 	ECVF_Default);
 
+static TAutoConsoleVariable<float> CVarBFDebugCaptureDelay(
+	TEXT("bf.DebugCaptureDelay"), 4.f,
+	TEXT("Developer: seconds between the preview and the screenshot of bf.DebugCapture."),
+	ECVF_Default);
+
 static FAutoConsoleCommandWithWorld CmdBlackFlash(
 	TEXT("BlackFlash"),
 	TEXT("Previews the Black Flash effect in front of the local player."),
@@ -116,10 +121,22 @@ void UBlackFlashSubsystem::Tick(float DeltaTime)
 		{
 			DebugCaptureStage = 1;
 			UE_LOG(LogTemp, Log, TEXT("BlackFlash debug capture: spawning preview"));
-			Preview();
+			if (CVarBFDebugCapture.GetValueOnGameThread() == 2)
+			{
+				// Fist Barrage preview instead of the Black Flash.
+				if (APlayerController* CastPC = GetWorld()->GetFirstPlayerController())
+				{
+					CastPC->ConsoleCommand(TEXT("AddEnergy 100"));
+					CastPC->ConsoleCommand(TEXT("FistBarrage"));
+				}
+			}
+			else
+			{
+				Preview();
+			}
 			DebugCaptureTime = RealNow;
 		}
-		else if (DebugCaptureStage == 1 && RealNow > DebugCaptureTime + 4.0)
+		else if (DebugCaptureStage == 1 && RealNow > DebugCaptureTime + CVarBFDebugCaptureDelay.GetValueOnGameThread())
 		{
 			DebugCaptureStage = 2;
 			UE_LOG(LogTemp, Log, TEXT("BlackFlash debug capture: screenshot"));

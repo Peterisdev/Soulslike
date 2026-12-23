@@ -100,6 +100,8 @@ private:
 	UPROPERTY() TObjectPtr<UMaterialInterface> FxMaterial;   // translucent glow
 	UPROPERTY() TObjectPtr<UMaterialInterface> FistMaterial; // opaque armoured look
 	UPROPERTY() TObjectPtr<UMaterialInterface> RiftMaterial; // cracked-space portal (M_SpaceCrack)
+	UPROPERTY() TObjectPtr<UMaterialInterface> TrailMaterial; // soft tapered streak behind a fist (M_SpiritTrail)
+	UPROPERTY() TObjectPtr<UMaterialInterface> GlowMaterial;  // soft view-facing glow (M_SpiritGlow)
 	UPROPERTY() TObjectPtr<APawn> Caster;
 	UPROPERTY() TObjectPtr<UAnimMontage> Montage;
 	UPROPERTY() TWeakObjectPtr<AActor> AimTarget;
