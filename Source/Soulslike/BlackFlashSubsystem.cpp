@@ -152,6 +152,13 @@ void UBlackFlashSubsystem::DetectPunches(float DeltaTime)
 		bHavePrevHands = false;
 		return;
 	}
+	// A charged punch first holds a Charge section (wind-up, the fists move but nothing is hit yet); only the
+	// Attack section that follows is the strike.
+	if (Montage->GetName().Contains(TEXT("Charged")) && Anim->Montage_GetCurrentSection(Montage) != FName(TEXT("Attack")))
+	{
+		bHavePrevHands = false;
+		return;
+	}
 	// Damage scales with the character's own Melee Damage so it fits the Blueprint's health values.
 	const float BaseDamage = SoulslikeUtil::GetPlayerMeleeDamage(Player);
 	const float Damage = BaseDamage * (Montage->GetName().Contains(TEXT("Charged")) ? 2.f : 1.f);
