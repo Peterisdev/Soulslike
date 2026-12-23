@@ -9,6 +9,7 @@ class UStaticMeshComponent;
 class UMaterialInterface;
 class UMaterialInstanceDynamic;
 class UPostProcessComponent;
+class UMaterialInstanceDynamic;
 
 /**
  * Yuji Itadori's Black Flash (Jujutsu Kaisen), modelled on how the anime stages it:
@@ -70,6 +71,9 @@ private:
 	UPROPERTY() TObjectPtr<UStaticMesh> SphereMesh;
 	UPROPERTY() TObjectPtr<UMaterialInterface> FxMaterial;
 	UPROPERTY() TObjectPtr<UPostProcessComponent> PostProcess;
+	UPROPERTY() TObjectPtr<UMaterialInterface> ImpactMaterial;            // M_ImpactFrame (post process)
+	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> ImpactMID;
+	void UpdateImpactFrames();
 
 	TArray<FPiece> Pieces;
 	FVector Origin = FVector::ZeroVector;

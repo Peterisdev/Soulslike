@@ -57,5 +57,7 @@ private:
 	bool bHavePrevHands = false;
 	double LastAttackTime = -1000.0;
 	float ScanTimer = 0.f;
+	int32 DebugCaptureStage = 0;
+	double DebugCaptureTime = 0.0;
 	double LastFlashTime = -1000.0;
 };

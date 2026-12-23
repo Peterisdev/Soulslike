@@ -8,10 +8,16 @@
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
+#include "HAL/IConsoleManager.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "Misc/App.h"
 #include "UObject/ConstructorHelpers.h"
+
+static TAutoConsoleVariable<float> CVarBFDebugPhase(
+	TEXT("bf.DebugPhase"), -1.f,
+	TEXT("Developer: >= 0 freezes the Black Flash at that many seconds so a single moment of it can be inspected (the effect then never ends)."),
+	ECVF_Default);
 
 namespace BF
 {
@@ -52,6 +58,8 @@ ABlackFlashActor::ABlackFlashActor()
 	CubeMesh = CubeFinder.Object;
 	SphereMesh = SphereFinder.Object;
 	FxMaterial = MatFinder.Object;
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> ImpactFinder(TEXT("/Game/BlackFlash/M_ImpactFrame.M_ImpactFrame"));
+	if (ImpactFinder.Succeeded()) { ImpactMaterial = ImpactFinder.Object; }
 
 	PostProcess = CreateDefaultSubobject<UPostProcessComponent>(TEXT("PostProcess"));
 	PostProcess->SetupAttachment(Root);
@@ -191,6 +199,28 @@ void ABlackFlashActor::Begin(const FVector& Location, const FVector& Direction)
 	}
 	Origin = Location;
 	Forward = Direction.GetSafeNormal();
+
+	// Custom impact frames: a post-process material that is driven every tick (see UpdateImpactFrames).
+	if (ImpactMaterial)
+	{
+		ImpactMID = UMaterialInstanceDynamic::Create(ImpactMaterial, this);
+		float CX = 0.5f, CY = 0.5f;
+		if (APlayerController* PCtl = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr)
+		{
+			int32 VX = 0, VY = 0;
+			FVector2D Screen;
+			PCtl->GetViewportSize(VX, VY);
+			if (VX > 0 && VY > 0 && PCtl->ProjectWorldLocationToScreen(Origin, Screen, false))
+			{
+				CX = FMath::Clamp(Screen.X / VX, 0.f, 1.f);
+				CY = FMath::Clamp(Screen.Y / VY, 0.f, 1.f);
+			}
+		}
+		ImpactMID->SetScalarParameterValue(TEXT("CenterX"), CX);
+		ImpactMID->SetScalarParameterValue(TEXT("CenterY"), CY);
+		ImpactMID->SetScalarParameterValue(TEXT("Seed"), FMath::FRandRange(1.f, 50.f));
+		PostProcess->Settings.AddBlendable(ImpactMID, 1.f);
+	}
 
 	// Small dark core that punches out and collapses, with a thin red shell around it.
 	AddPiece(EKind::Core, SphereMesh, 0.f, 0.40f, Black, 1.f, 0.95f);
@@ -344,13 +374,39 @@ void ABlackFlashActor::UpdatePiece(FPiece& P, float Real)
 		FLinearColor(P.Color.R * Intensity, P.Color.G * Intensity, P.Color.B * Intensity, Alpha));
 }
 
+void ABlackFlashActor::UpdateImpactFrames()
+{
+	if (!ImpactMID)
+	{
+		return;
+	}
+	// Three stills in the first ~0.11 s, like an anime impact frame: inverted, then positive, then red.
+	// All three are built from the shockwave-distorted, glitch-sliced scene, so the silhouettes are warped.
+	float FrameMix = 0.f, Invert = 0.f, RedMix = 0.f;
+	if (Time < 0.040f)      { FrameMix = 1.f; Invert = 1.f; }
+	else if (Time < 0.075f) { FrameMix = 1.f; }
+	else if (Time < 0.115f) { FrameMix = 1.f; RedMix = 1.f; }
+	else                    { FrameMix = 1.f - BF::EaseOut((Time - 0.115f) / 0.07f); RedMix = 1.f; }
+
+	const float Decay = FMath::Exp(-Time * 5.f);
+	ImpactMID->SetScalarParameterValue(TEXT("FrameMix"), FrameMix);
+	ImpactMID->SetScalarParameterValue(TEXT("Invert"), Invert);
+	ImpactMID->SetScalarParameterValue(TEXT("RedMix"), RedMix);
+	ImpactMID->SetScalarParameterValue(TEXT("Distort"), 1.4f * Decay);
+	ImpactMID->SetScalarParameterValue(TEXT("Ring"), Time * 2.4f);
+	ImpactMID->SetScalarParameterValue(TEXT("Slice"), FMath::Exp(-Time * 16.f));
+	ImpactMID->SetScalarParameterValue(TEXT("CA"), FMath::Exp(-Time * 7.f));
+	ImpactMID->SetScalarParameterValue(TEXT("EdgeGlow"), Time < 0.115f ? 0.f : FMath::Clamp(1.f - (Time - 0.115f) / 0.45f, 0.f, 1.f));
+}
+
 void ABlackFlashActor::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 	using namespace BF;
 
 	const float Real = FMath::Min(static_cast<float>(FApp::GetDeltaTime()), 0.1f);
-	Time += Real;
+	const float Dbg = CVarBFDebugPhase.GetValueOnGameThread();
+	if (Dbg >= 0.f) { Time = Dbg; } else { Time += Real; }
 
 	if (bHitStopActive && Time >= HitStopDuration)
 	{
@@ -366,16 +422,19 @@ void ABlackFlashActor::Tick(float DeltaSeconds)
 		UpdatePiece(Pieces[i], Real);
 	}
 
-	// Screen: a single blown-out white frame, then a drop into dark red that fades over the effect.
+	// Screen: impact frames (custom post-process material), then a drop into dark red that fades over the effect.
+	UpdateImpactFrames();
 	FPostProcessSettings& S = PostProcess->Settings;
-	if (Time < 0.06f)
+	constexpr float FramesEnd = 0.115f;
+	if (Time < FramesEnd)
 	{
-		S.ColorGain = FVector4(3.4f, 2.6f, 2.6f, 1.f);
-		S.ColorSaturation = FVector4(0.3f, 0.3f, 0.3f, 1.f);
+		// Neutral grade: the frames read their silhouettes from the plain scene.
+		S.ColorGain = FVector4(1.f, 1.f, 1.f, 1.f);
+		S.ColorSaturation = FVector4(1.f, 1.f, 1.f, 1.f);
 		S.VignetteIntensity = 0.f;
-		S.SceneFringeIntensity = 6.f;
-		S.BloomIntensity = 9.f;
-		PostProcess->BlendWeight = 1.f;
+		S.SceneFringeIntensity = 0.f;
+		S.BloomIntensity = 0.675f;
+		PostProcess->BlendWeight = 1.f; // (this also carries the impact-frame material)
 	}
 	else
 	{
@@ -384,10 +443,9 @@ void ABlackFlashActor::Tick(float DeltaSeconds)
 		S.VignetteIntensity = 1.8f;
 		S.SceneFringeIntensity = 3.f;
 		S.BloomIntensity = 5.f;
-		PostProcess->BlendWeight = FMath::Exp(-(Time - 0.06f) * 4.5f);
+		PostProcess->BlendWeight = FMath::Exp(-(Time - FramesEnd) * 4.5f);
 	}
-
-	if (Time >= TotalDuration)
+	if (Time >= TotalDuration && Dbg < 0.f)
 	{
 		Destroy();
 	}

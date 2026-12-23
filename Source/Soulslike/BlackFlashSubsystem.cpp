@@ -9,6 +9,7 @@
 #include "CollisionQueryParams.h"
 #include "EngineUtils.h"
 #include "Engine/World.h"
+#include "Engine/Engine.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
@@ -29,6 +30,11 @@ static TAutoConsoleVariable<float> CVarBFChance(
 static TAutoConsoleVariable<int32> CVarPunchDamage(
 	TEXT("bf.PunchDamage"), 1,
 	TEXT("1 = punches that the Blueprint did not damage get regular damage from C++, 0 = off."),
+	ECVF_Default);
+
+static TAutoConsoleVariable<int32> CVarBFDebugCapture(
+	TEXT("bf.DebugCapture"), 0,
+	TEXT("Developer: 1 = once the level has settled, preview a Black Flash and save a screenshot of it (use with bf.DebugPhase to freeze a moment)."),
 	ECVF_Default);
 
 static FAutoConsoleCommandWithWorld CmdBlackFlash(
@@ -66,6 +72,27 @@ TStatId UBlackFlashSubsystem::GetStatId() const
 
 void UBlackFlashSubsystem::Tick(float DeltaTime)
 {
+	if (CVarBFDebugCapture.GetValueOnGameThread() != 0)
+	{
+		const double RealNow = GetWorld()->GetRealTimeSeconds();
+		if (DebugCaptureStage == 0 && RealNow > 12.0)
+		{
+			DebugCaptureStage = 1;
+			UE_LOG(LogTemp, Log, TEXT("BlackFlash debug capture: spawning preview"));
+			Preview();
+			DebugCaptureTime = RealNow;
+		}
+		else if (DebugCaptureStage == 1 && RealNow > DebugCaptureTime + 4.0)
+		{
+			DebugCaptureStage = 2;
+			UE_LOG(LogTemp, Log, TEXT("BlackFlash debug capture: screenshot"));
+			if (APlayerController* DebugPC = GetWorld()->GetFirstPlayerController())
+			{
+				DebugPC->ConsoleCommand(TEXT("HighResShot 1"));
+			}
+		}
+	}
+
 	// Enemies and props spawn and respawn at runtime, so re-scan a couple of times a second.
 	ScanTimer -= DeltaTime;
 	if (ScanTimer <= 0.f)
