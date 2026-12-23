@@ -277,7 +277,7 @@ void AFistBarrageActor::Begin(APawn* InCaster)
 				UAnimSequence* Seq = LoadObject<UAnimSequence>(nullptr, TEXT("/Game/FistBarrage/A_FistBarrage_BackflipHikite_InPlace.A_FistBarrage_BackflipHikite_InPlace"));
 				if (Seq)
 				{
-					Montage = Anim->PlaySlotAnimationAsDynamicMontage(Seq, FName("DefaultSlot"), 0.08f, 0.3f, FlipRate, 1, -1.f, 0.f);
+					Montage = Anim->PlaySlotAnimationAsDynamicMontage(Seq, FName("DefaultSlot"), 0.15f, 0.4f, FlipRate, 1, -1.f, 0.f);
 				}
 				else
 				{
@@ -363,8 +363,8 @@ void AFistBarrageActor::StartBarrage()
 	// Cells that would touch the body or the outstretched arms are skipped, so the net flows around them.
 	constexpr float Cell = 80.f;          // spacing between neighbouring fist origins
 	constexpr float PlaneDepth = -45.f;   // behind the arms
-	constexpr float ArmZ = 52.f;          // arm height relative to the capsule centre
-	constexpr float ArmHalfZ = 12.f, ArmReach = 92.f;
+	constexpr float ArmZ = 40.f;          // arm height relative to the capsule centre
+	constexpr float ArmHalfZ = 22.f, ArmReach = 90.f;
 	constexpr float BodyHalfW = 32.f, BodyTop = 85.f, BodyBottom = -90.f;
 	constexpr float FistHalf = 32.f;
 	TArray<FVector2D> Cells; // (lateral, height)
