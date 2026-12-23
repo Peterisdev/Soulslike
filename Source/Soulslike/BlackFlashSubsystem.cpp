@@ -134,10 +134,6 @@ void UBlackFlashSubsystem::BindDamageTargets()
 	{
 		if (!It.Key().IsValid()) { It.RemoveCurrent(); }
 	}
-	for (auto It = ContactRoll.CreateIterator(); It; ++It)
-	{
-		if (!It.Key().IsValid()) { It.RemoveCurrent(); }
-	}
 	for (auto It = LastPunchContact.CreateIterator(); It; ++It)
 	{
 		if (!It.Key().IsValid()) { It.RemoveCurrent(); }
@@ -206,12 +202,8 @@ void UBlackFlashSubsystem::DetectPunches(float DeltaTime)
 				P.Damage = Damage;
 				// Roll the Black Flash right now, as the fist connects, so the effect is in sync with the hit
 				// instead of waiting for the Blueprint's damage event (which can arrive after the punch is over).
-				// If the Blueprint's own hit already landed on this punch, its damage event has rolled the chance.
-				const double* BpHit = LastPlayerDamage.Find(Target);
-				const bool bBlueprintRolled = BpHit && (Now - *BpHit) < 0.45;
-				if (!bBlueprintRolled) { ContactRoll.Add(Target, Now); }
 				const bool bInReach = FVector::Dist(Target->GetActorLocation(), Player->GetActorLocation()) <= 450.f;
-				if (bInReach && !bBlueprintRolled && CVarBFEnabled.GetValueOnGameThread() != 0 && Now - LastFlashTime >= 0.7)
+				if (bInReach && CVarBFEnabled.GetValueOnGameThread() != 0 && Now - LastFlashTime >= 0.7)
 				{
 					const float Base = CVarBFChance.GetValueOnGameThread();
 					const bool bInZone = (Now - LastFlashTime) < 4.0;
@@ -309,33 +301,7 @@ void UBlackFlashSubsystem::HandleAnyDamage(AActor* DamagedActor, float Damage, c
 		}
 	}
 
-	// The chance for this punch was already rolled the instant the fist connected (see DetectPunches).
-	if (const double* Rolled = ContactRoll.Find(DamagedActor))
-	{
-		if (Now - *Rolled < 0.6)
-		{
-			return;
-		}
-	}
-
-	// A Black Flash is also a punch landing, not any damage the player happens to cause.
-	if (!bAttackingNow || !bInReach || CVarBFEnabled.GetValueOnGameThread() == 0)
-	{
-		return;
-	}
-	if (Now - LastFlashTime < 0.7)
-	{
-		return; // never back to back
-	}
-	const float Base = CVarBFChance.GetValueOnGameThread();
-	const bool bInZone = (Now - LastFlashTime) < 4.0;
-	const float Chance = bInZone ? FMath::Min(0.4f, Base * 2.5f) : Base;
-	if (FMath::FRand() > Chance)
-	{
-		return;
-	}
-	LastFlashTime = Now;
-	Proc(DamagedActor, Damage, InstigatedBy, DamageCauser);
+	// The Black Flash is rolled only in DetectPunches, the instant the fist physically connects.
 }
 
 void UBlackFlashSubsystem::Proc(AActor* Target, float Damage, AController* InstigatedBy, AActor* Causer)
