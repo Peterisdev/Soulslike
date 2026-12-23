@@ -23,7 +23,7 @@ static TAutoConsoleVariable<int32> CVarBFEnabled(
 	ECVF_Default);
 
 static TAutoConsoleVariable<float> CVarBFChance(
-	TEXT("bf.Chance"), 0.15f,
+	TEXT("bf.Chance"), 0.20f,
 	TEXT("Base chance (0..1) that a punch lands as a Black Flash. 2.5x (max 40%) while in the zone, and never twice within 0.7 seconds."),
 	ECVF_Default);
 
@@ -56,8 +56,8 @@ namespace
 	constexpr float FistMinSpeed = 450.f;      // uu/s: slower than this is not a strike
 	constexpr float FistRadius = 38.f;
 	constexpr float RehitDelay = 0.45f;        // seconds before the same target can be struck again
-	constexpr float ArmExtension = 48.f;       // cm shoulder-to-hand: the arm is (nearly) straight, so the fist is at the end of the punch, not winding up
-	constexpr float FistTouchDist = 16.f;      // cm from the wrist to the target's collision: the fist is actually touching it
+	constexpr float ArmExtension = 42.f;       // cm shoulder-to-hand: the arm is (nearly) straight, so the fist is at the end of the punch, not winding up
+	constexpr float FistTouchDist = 24.f;      // cm from the wrist to the target's collision: the fist is actually touching it
 	constexpr float BlueprintGrace = 0.12f;    // wait this long to see if the Blueprint damages it first
 }
 
@@ -197,7 +197,7 @@ void UBlackFlashSubsystem::DetectPunches(float DeltaTime)
 					continue;
 				}
 				// The fist must be travelling towards the target, not past or away from it.
-				if (FVector::DotProduct(Vel2D, (Target->GetActorLocation() - Cur).GetSafeNormal2D()) < 0.3f)
+				if (FVector::DotProduct(Vel2D, (Target->GetActorLocation() - Cur).GetSafeNormal2D()) < 0.f)
 				{
 					continue;
 				}
