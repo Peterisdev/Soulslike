@@ -430,6 +430,8 @@ void AFistBarrageActor::StartBarrage()
 			FPlan P;
 			const float R = (Cell2 - Centre).Size() / MaxD; // 0 in the middle, 1 at the edge
 			P.Birth = BarrageStart + W * WaveGap + R * RollSpan + FMath::FRandRange(0.f, 0.03f);
+			// Left of the caster: left-handed fist (the asset as it is). Right: right-handed (the asset flipped). The centre column alternates.
+			P.Side = Cell2.X < -1.f ? -1.f : (Cell2.X > 1.f ? 1.f : (FMath::RandBool() ? 1.f : -1.f));
 			P.bAlt = (FMath::RandRange(0, 2) == 0);
 			P.bHeavy = (R > 0.3f && FMath::FRand() < 0.14f);
 			P.Scale = P.bHeavy ? FMath::FRandRange(1.45f, 1.7f) : FMath::FRandRange(0.85f, 1.0f);
