@@ -57,7 +57,8 @@ private:
 		float Hover = 0.4f;    // seconds hanging in the air before it fires
 		float GroundZ = 0.f;   // ground height under the landing point
 		bool bHeavy = false;   // big, slow fist
-		bool bFinisher = false; // the one huge fist that ends the skill
+		bool bFinisher = false; // one of the two huge fists that end the skill
+		float Side = 0.f;       // finishers: -1 left, +1 right (the right one is a mirror image of the left)
 	};
 
 	/** One spirit fist (pooled): an armoured fist built from engine primitives that hovers, then flies straight. */
@@ -81,6 +82,7 @@ private:
 		float ImpactTime = 0.f;
 		float RiftSeed = 0.f;
 		float RiftRoll = 0.f;
+		float Side = 0.f;
 		float Hover = 0.4f;
 		float GroundZ = 0.f;
 		float NextCrackle = 0.f;

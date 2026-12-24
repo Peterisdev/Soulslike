@@ -457,9 +457,11 @@ void AFistBarrageActor::StartBarrage()
 		P.Scale = 2.5f;
 		P.Speed = 0.85f;
 		P.Hover = FinisherHover;
+		P.Side = Side;
 		P.Start = Origin + Right * (Side * 215.f) + Aim * 70.f + FVector(0.f, 0.f, 105.f);
-		FVector Pt = FinisherPoint - Right * (Side * 150.f);
-		P.GroundZ = GroundAt(Pt);
+		// Landing spots mirror each other about the caster's aim axis, so the two fists are exact mirror images.
+		FVector Pt = Origin + Aim * BaseDepth - Right * (Side * 150.f);
+		P.GroundZ = GroundAt(Origin + Aim * BaseDepth);
 		Pt.Z = P.GroundZ + 80.f;
 		P.End = Pt;
 		Plan.Add(P);
@@ -574,6 +576,11 @@ AFistBarrageActor::FFist* AFistBarrageActor::ActivateFist(const FPlan& P)
 	F->bImpacted = false;
 	F->RiftSeed = FMath::FRandRange(0.f, 50.f);
 	F->RiftRoll = FMath::FRandRange(0.f, 360.f);
+	if (P.bFinisher)
+	{
+		F->RiftSeed = 17.f;  // same crack pattern on both sides, mirrored
+		F->RiftRoll = 0.f;
+	}
 	F->Start = P.Start;
 	F->End = P.End;
 	F->Birth = P.Birth;
@@ -582,6 +589,7 @@ AFistBarrageActor::FFist* AFistBarrageActor::ActivateFist(const FPlan& P)
 	F->GroundZ = P.GroundZ;
 	F->bHeavy = P.bHeavy;
 	F->bFinisher = P.bFinisher;
+	F->Side = P.Side;
 	F->bLaunched = false;
 	if (P.bFinisher && !F->Portal2 && RiftMaterial && PlaneMesh)
 	{
@@ -693,6 +701,12 @@ void AFistBarrageActor::UpdateFist(FFist& F)
 		FRotator FaceRot;
 		FaceRot.Pitch = FMath::Clamp(DirRot.Pitch, -9.f, 4.f);
 		FaceRot.Yaw = AimYaw + FMath::FindDeltaAngleDegrees(AimYaw, DirRot.Yaw) * 0.3f;
+		if (F.bFinisher)
+		{
+			// Exactly mirrored: level, each turned the same few degrees inwards.
+			FaceRot.Pitch = -3.f;
+			FaceRot.Yaw = AimYaw - F.Side * 5.f;
+		}
 		FaceRot.Roll = 0.f;
 		Face = FaceRot.Vector();
 	}
@@ -716,7 +730,8 @@ void AFistBarrageActor::UpdateFist(FFist& F)
 		}
 	}
 	F.Root->SetWorldLocationAndRotation(Pos, Rot);
-	F.Root->SetWorldScale3D(FVector(FMath::Max(S * NearK, 0.001f)));
+	const float FistS = FMath::Max(S * NearK, 0.001f);
+	F.Root->SetWorldScale3D(F.Side > 0.f ? FVector(FistS, -FistS, FistS) : FVector(FistS)); // the right finisher is a mirror of the left
 	F.Aura->SetWorldLocation(Pos);
 	F.Aura->SetWorldScale3D(FVector(1.9f * (U / 100.f) * S));
 	F.AuraMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(Red.R * 1.6f, Red.G * 1.6f, Red.B * 1.6f, FlightT > 0.f ? (GlowMaterial ? 0.30f : 0.12f) : (GlowMaterial ? 0.22f : 0.08f)));
@@ -764,7 +779,8 @@ void AFistBarrageActor::UpdateFist(FFist& F)
 		F.Portal->SetVisibility(true);
 		const FQuat RiftQuat = FRotationMatrix::MakeFromZ(Face).ToQuat() * FQuat(FVector::ZAxisVector, FMath::DegreesToRadians(F.RiftRoll));
 		F.Portal->SetWorldLocationAndRotation(F.Start - Face * (0.95f * U * S), RiftQuat);
-		F.Portal->SetWorldScale3D(FVector(D, D, 1.f));
+		const float Flip = F.Side > 0.f ? -1.f : 1.f;
+		F.Portal->SetWorldScale3D(FVector(D, D * Flip, 1.f));
 		F.PortalMat->SetScalarParameterValue(TEXT("Seed"), F.RiftSeed);
 		const float Bright = F.bFinisher ? 3.4f : 1.8f;
 		F.PortalMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(HotRed.R * Bright, HotRed.G * Bright, HotRed.B * Bright, PortalAlpha / PortalMax));
@@ -772,8 +788,8 @@ void AFistBarrageActor::UpdateFist(FFist& F)
 		{
 			// Inner layer: smaller, turned, different crack pattern, white-hot.
 			F.Portal2->SetVisibility(true);
-			F.Portal2->SetWorldLocationAndRotation(F.Start - Face * (0.93f * U * S), RiftQuat * FQuat(FVector::ZAxisVector, FMath::DegreesToRadians(38.f)));
-			F.Portal2->SetWorldScale3D(FVector(D * 0.66f, D * 0.66f, 1.f));
+			F.Portal2->SetWorldLocationAndRotation(F.Start - Face * (0.93f * U * S), RiftQuat * FQuat(FVector::ZAxisVector, FMath::DegreesToRadians(38.f * Flip)));
+			F.Portal2->SetWorldScale3D(FVector(D * 0.66f, D * 0.66f * Flip, 1.f));
 			F.Portal2Mat->SetScalarParameterValue(TEXT("Seed"), F.RiftSeed + 23.7f);
 			F.Portal2Mat->SetVectorParameterValue(TEXT("Color"), FLinearColor(3.0f, 2.2f, 2.0f, PortalAlpha));
 		}
