@@ -13,7 +13,6 @@ class UMaterialInstanceDynamic;
 class UAnimSequence;
 class UAnimMontage;
 class UPostProcessComponent;
-class USpringArmComponent;
 
 /**
  * The Fist Barrage skill.
@@ -82,6 +81,7 @@ private:
 		float RiftRoll = 0.f;
 		float Hover = 0.4f;
 		float GroundZ = 0.f;
+		float NextCrackle = 0.f;
 		bool bHeavy = false;
 		bool bFinisher = false;
 		bool bActive = false;
@@ -139,9 +139,6 @@ private:
 	UPROPERTY() TObjectPtr<UPostProcessComponent> Grade;
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> ChargeOrb[2];
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> ChargeMat[2];
-	UPROPERTY() TWeakObjectPtr<USpringArmComponent> Arm;
-	float SavedArmLength = 0.f;
-	bool bArmSaved = false;
 	FRotator AppliedShake = FRotator::ZeroRotator;
 	float ShakeEnergy = 0.f;
 	float FinisherShake = 0.f;
@@ -152,8 +149,7 @@ private:
 	bool bFinisherLanded = false;
 	float FinisherLandTime = 0.f;
 	FVector FinisherPoint = FVector::ZeroVector;
-	TArray<FVector> FramePoints; // everything that must stay in view: lattice corners, the finishing fist, the strike
-	float FrameExtra = 0.f;      // extra camera distance (cm) needed to keep FramePoints in view
+
 	TArray<FPlan> Plan;
 	int32 NextPlan = 0;
 	float CacheTime = -10.f;
@@ -185,7 +181,7 @@ private:
 	static constexpr int32 NumWaves = 3;              // rolling waves of fists, each rippling from the middle outwards
 	static constexpr float WaveGap = 0.62f;           // seconds between the start of two waves
 	static constexpr float RollSpan = 0.50f;          // seconds a wave takes to ripple from the centre to the edge
-	static constexpr float FinisherBirth = 3.5f;     // the huge closing fist appears
+	static constexpr float FinisherBirth = 3.45f;     // the huge closing fist appears
 	static constexpr float FinisherHover = 0.75f;
 	static constexpr int32 PoolSize = 80;
 };

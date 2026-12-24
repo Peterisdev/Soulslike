@@ -5,7 +5,6 @@
 #include "Animation/AnimSequence.h"
 #include "Components/PostProcessComponent.h"
 #include "Components/SceneComponent.h"
-#include "GameFramework/SpringArmComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/CollisionProfile.h"
@@ -447,42 +446,23 @@ void AFistBarrageActor::StartBarrage()
 			Plan.Add(P);
 		}
 	}
-	// The closing blow: one huge fist that comes down on the middle of the strip.
+	// The closing blow: two huge fists, one from each side, that slam together on the middle of the strip.
+	FinisherPoint = Origin + Aim * BaseDepth + Right * CenterLat;
+	for (const float Side : { -1.f, 1.f })
 	{
 		FPlan P;
 		P.Birth = FinisherBirth;
 		P.bFinisher = true;
-		P.Scale = 3.4f;
+		P.Scale = 2.5f;
 		P.Speed = 0.85f;
 		P.Hover = FinisherHover;
-		P.Start = Origin - Aim * 140.f + FVector(0.f, 0.f, 155.f);
-		FVector Pt = Origin + Aim * BaseDepth + Right * CenterLat;
+		P.Start = Origin + Right * (Side * 270.f) - Aim * 40.f + FVector(0.f, 0.f, 105.f);
+		FVector Pt = FinisherPoint - Right * (Side * 85.f);
 		P.GroundZ = GroundAt(Pt);
-		Pt.Z = P.GroundZ + 70.f;
+		Pt.Z = P.GroundZ + 80.f;
 		P.End = Pt;
 		Plan.Add(P);
-	}
-	Plan.Sort([](const FPlan& A, const FPlan& B) { return A.Birth < B.Birth; });	// Everything the camera has to keep in view: the corners of the net, the finishing fist and the strike.
-	FramePoints.Reset();
-	{
-		const float EdgeL = Cell * 3.f + 70.f, LowZ = ArmZ - Cell - 60.f, HighZ = ArmZ + Cell * 3.f + 70.f;
-		for (const float L : { -EdgeL, EdgeL })
-		{
-			for (const float Z : { LowZ, HighZ })
-			{
-				FramePoints.Add(Origin + Right * L + Aim * PlaneDepth + FVector(0.f, 0.f, Z));
-			}
-		}
-		const FVector FS = Origin - Aim * 140.f + FVector(0.f, 0.f, 155.f);
-		const FVector FDir = (Origin + Aim * BaseDepth - FS).GetSafeNormal();
-		FramePoints.Add(FS + Right * 200.f);
-		FramePoints.Add(FS - Right * 200.f);
-		FramePoints.Add(FS + FVector(0.f, 0.f, 300.f));
-		FramePoints.Add(FS - FVector(0.f, 0.f, 120.f));
-		FramePoints.Add(Origin + Aim * BaseDepth + Right * CenterLat + FVector(0.f, 0.f, 120.f));
-	}
-	FrameExtra = 0.f;
-	UE_LOG(LogTemp, Log, TEXT("FistBarrage: barrage, %d fists in %d waves, strip %.0f cm wide"), Plan.Num(), NumWaves, HalfWidth * 2.f);
+	}	Plan.Sort([](const FPlan& A, const FPlan& B) { return A.Birth < B.Birth; });	UE_LOG(LogTemp, Log, TEXT("FistBarrage: barrage, %d fists in %d waves, strip %.0f cm wide"), Plan.Num(), NumWaves, HalfWidth * 2.f);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -626,22 +606,24 @@ void AFistBarrageActor::Impact(FFist& F)
 	const FVector Ground(F.End.X, F.End.Y, F.GroundZ);
 	if (F.bFinisher)
 	{
-		ApplyHit(F.End, 460.f, MeleeDamage * 2.f);
-		AddCrack(Ground, 700.f);
-		AddCrack(Ground, 420.f);
-		AddDebris(Ground + FVector(0, 0, 30.f), 34, 1500.f, 26.f);
-		FinisherShake = 2.6f;
-		bFinisherLanded = true;
-		FinisherLandTime = Time;
-		FinisherPoint = F.End;
-		FBlackFlashStyle Big;
-		Big.Scale = 2.3f;
-		Big.HitStop = 0.16f;
-		Big.Duration = 1.0f;
-		SpawnFlash(F.End, Aim, Big);
+		ApplyHit(F.End, 330.f, MeleeDamage * 1.2f);
+		AddCrack(Ground, 520.f);
+		AddDebris(Ground + FVector(0, 0, 30.f), 24, 1300.f, 24.f);
+		FinisherShake = FMath::Max(FinisherShake, 2.6f);
+		if (!bFinisherLanded)
+		{
+			// Both fists land together: one big Black Flash where they meet.
+			bFinisherLanded = true;
+			FinisherLandTime = Time;
+			AddCrack(FVector(FinisherPoint.X, FinisherPoint.Y, F.GroundZ), 760.f);
+			FBlackFlashStyle Big;
+			Big.Scale = 2.3f;
+			Big.HitStop = 0.16f;
+			Big.Duration = 1.0f;
+			SpawnFlash(FinisherPoint + FVector(0.f, 0.f, 20.f), Aim, Big);
+		}
 		return;
-	}
-	ApplyHit(F.End, F.bHeavy ? 220.f : 140.f, MeleeDamage * (F.bHeavy ? 0.4f : 0.15f));
+	}	ApplyHit(F.End, F.bHeavy ? 220.f : 140.f, MeleeDamage * (F.bHeavy ? 0.4f : 0.15f));
 	AddCrack(Ground, (F.bHeavy ? 3.4f : 2.5f) * FB::U * F.Scale * 0.6f * 2.f);
 	if (F.bHeavy || (++WhooshCounter % 3) == 0)
 	{
@@ -692,6 +674,21 @@ void AFistBarrageActor::UpdateFist(FFist& F)
 	F.Aura->SetWorldLocation(Pos);
 	F.Aura->SetWorldScale3D(FVector(1.9f * (U / 100.f) * S));
 	F.AuraMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(Red.R * 1.6f, Red.G * 1.6f, Red.B * 1.6f, FlightT > 0.f ? (GlowMaterial ? 0.30f : 0.12f) : (GlowMaterial ? 0.22f : 0.08f)));
+
+	// The huge fists crackle with black lightning while they hang there.
+	if (F.bFinisher && T > 0.25f && T < F.Hover && Time >= F.NextCrackle)
+	{
+		F.NextCrackle = Time + 0.11f;
+		FBlackFlashStyle Crackle;
+		Crackle.Scale = 0.8f;
+		Crackle.HitStop = 0.f;
+		Crackle.bImpactFrames = false;
+		Crackle.bGrade = false;
+		Crackle.bBurst = false;
+		Crackle.BoltScale = 0.3f;
+		Crackle.Duration = 0.3f;
+		SpawnFlash(F.Start, Dir, Crackle);
+	}
 
 	// Ripple left at the spawn point: opens, holds while the fist hovers, closes when it fires.
 	const float PortalAlpha = FMath::Clamp(0.55f * (T < F.Hover ? 1.f : 1.f - (T - F.Hover) / 0.2f), 0.f, 0.55f);
@@ -942,48 +939,6 @@ void AFistBarrageActor::DriveCamera(float Dt)
 	{
 		Grade->BlendWeight = FMath::Clamp((Time - 0.7f) / 0.8f, 0.f, 1.f) * FMath::Clamp((FinishTime - Time) / 1.0f, 0.f, 1.f) * 0.65f;
 	}
-	// Pull the camera back a little so the whole net of fists is in view.
-	if (!bArmSaved && Caster)
-	{
-		Arm = Caster->FindComponentByClass<USpringArmComponent>();
-		if (Arm.IsValid())
-		{
-			SavedArmLength = Arm->TargetArmLength;
-			bArmSaved = true;
-		}
-	}
-	if (bArmSaved && Arm.IsValid())
-	{
-		const float Z = FMath::Clamp((Time - 0.2f) / 1.0f, 0.f, 1.f) * FMath::Clamp((FinishTime - Time) / 0.9f, 0.f, 1.f);
-		// ...and as far as it takes to keep the whole net and the finishing fist on screen.
-		if (bBarrageStarted && !FramePoints.IsEmpty())
-		{
-			float Over = 0.f;
-			if (const APlayerController* VPC = CasterPC.Get())
-			{
-				int32 VX = 0, VY = 0;
-				VPC->GetViewportSize(VX, VY);
-				for (const FVector& P : FramePoints)
-				{
-					FVector2D S;
-					if (VX <= 0 || !VPC->ProjectWorldLocationToScreen(P, S, false))
-					{
-						Over = FMath::Max(Over, 1.f); // behind the camera
-						continue;
-					}
-					const float M = 0.04f;
-					const float Out = FMath::Max(FMath::Max(M * VX - S.X, S.X - (1.f - M) * VX), FMath::Max(M * VY - S.Y, S.Y - (1.f - M) * VY)) / FMath::Min(VX, VY);
-					Over = FMath::Max(Over, Out);
-				}
-			}
-			if (Over > 0.f)
-			{
-				FrameExtra = FMath::Min(FrameExtra + (300.f + Over * 1200.f) * Dt, 300.f); // never pull back more than this
-			}
-		}
-		const float Settle = FMath::Clamp((FinishTime - Time) / 0.9f, 0.f, 1.f);
-		Arm->TargetArmLength = SavedArmLength + 90.f * Z * Z * (3.f - 2.f * Z) + FrameExtra * Settle * Settle * (3.f - 2.f * Settle);
-	}
 	// Shake: a constant tremor under the barrage, a kick on every heavy landing and a big one for the final blow.
 	ShakeEnergy = FMath::Max(0.f, ShakeEnergy - 3.f * Dt);
 	FinisherShake = FMath::Max(0.f, FinisherShake - 2.4f * Dt);
@@ -1006,11 +961,6 @@ void AFistBarrageActor::RestoreCamera()
 	{
 		Grade->BlendWeight = 0.f;
 	}
-	if (bArmSaved && Arm.IsValid())
-	{
-		Arm->TargetArmLength = SavedArmLength;
-	}
-	bArmSaved = false;
 	if (APlayerController* PC = CasterPC.Get())
 	{
 		PC->SetControlRotation(PC->GetControlRotation() - AppliedShake);
