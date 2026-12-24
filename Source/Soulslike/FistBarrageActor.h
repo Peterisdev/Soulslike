@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "BlackFlashActor.h"
 #include "FistBarrageActor.generated.h"
 
 class UStaticMesh;
@@ -11,6 +12,9 @@ class UMaterialInterface;
 class UMaterialInstanceDynamic;
 class UAnimSequence;
 class UAnimMontage;
+class UPostProcessComponent;
+class USpringArmComponent;
+class USoundWaveProcedural;
 
 /**
  * The Fist Barrage skill.
@@ -51,6 +55,11 @@ private:
 		FVector Start = FVector::ZeroVector;
 		FVector End = FVector::ZeroVector;
 		float Scale = 1.f;
+		float Speed = 1.f;     // flight speed multiplier
+		float Hover = 0.4f;    // seconds hanging in the air before it fires
+		float GroundZ = 0.f;   // ground height under the landing point
+		bool bHeavy = false;   // big, slow fist
+		bool bFinisher = false; // the one huge fist that ends the skill
 	};
 
 	/** One spirit fist (pooled): an armoured fist built from engine primitives that hovers, then flies straight. */
@@ -72,6 +81,10 @@ private:
 		float ImpactTime = 0.f;
 		float RiftSeed = 0.f;
 		float RiftRoll = 0.f;
+		float Hover = 0.4f;
+		float GroundZ = 0.f;
+		bool bHeavy = false;
+		bool bFinisher = false;
 		bool bActive = false;
 		bool bImpacted = false;
 	};
@@ -87,6 +100,18 @@ private:
 	void Impact(FFist& F);
 	void ApplyHit(const FVector& Point, float Radius, float Damage);
 	void Finish();
+
+	// --- finishing touches
+	struct FCrack { UStaticMeshComponent* Comp = nullptr; UMaterialInstanceDynamic* MID = nullptr; float Birth = 0.f; float Scale = 1.f; };
+	struct FDebris { UStaticMeshComponent* Comp = nullptr; FVector Vel = FVector::ZeroVector; FVector Spin = FVector::ZeroVector; float Birth = -10.f; float Life = 0.6f; float Size = 10.f; };
+	void AddCrack(const FVector& OnGround, float Size);
+	void AddDebris(const FVector& At, int32 Count, float Power, float Size);
+	void UpdateExtras(float Real);
+	void DriveCamera(float Real);
+	void RestoreCamera();
+	void UpdateCharge();
+	void SpawnFlash(const FVector& At, const FVector& Dir, const FBlackFlashStyle& Style);
+	void PlaySynth(int32 Kind, float Volume, float Pitch);
 
 	AActor* PickTarget() const;
 	void CollectTargets(TArray<AActor*>& Out) const;
@@ -109,6 +134,29 @@ private:
 	UPROPERTY() TArray<TWeakObjectPtr<AActor>> TargetCache;
 
 	TArray<TUniquePtr<FFist>> Pool;
+	TArray<TUniquePtr<FCrack>> Cracks;
+	TArray<FDebris> DebrisPool;
+	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> DebrisMat;
+	int32 NextDebris = 0;
+	UPROPERTY() TObjectPtr<UPostProcessComponent> Grade;
+	UPROPERTY() TObjectPtr<UStaticMeshComponent> ChargeOrb[2];
+	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> ChargeMat[2];
+	UPROPERTY() TWeakObjectPtr<USpringArmComponent> Arm;
+	float SavedArmLength = 0.f;
+	bool bArmSaved = false;
+	FRotator AppliedShake = FRotator::ZeroRotator;
+	float ShakeEnergy = 0.f;
+	float FinisherShake = 0.f;
+	float NextChargeBolt = 0.f;
+	float LastPunchSound = -1.f;
+	int32 WhooshCounter = 0;
+	bool bSnapDone = false;
+	bool bRumbled = false;
+	int32 WavesAnnounced = 0;
+	int32 ChargeSide = 0;
+	bool bFinisherLanded = false;
+	float FinisherLandTime = 0.f;
+	FVector FinisherPoint = FVector::ZeroVector;
 	TArray<FPlan> Plan;
 	int32 NextPlan = 0;
 	float CacheTime = -10.f;
@@ -136,7 +184,11 @@ private:
 	static constexpr float BarrageDuration = 2.2f;    // spread of the spawn times
 	static constexpr float HoverTime = 0.4f;          // fists hang in the air before they fire
 	static constexpr float FistSpeed = 5500.f;
-	static constexpr float FinishTime = 4.5f;
-	static constexpr int32 NumFists = 120;
-	static constexpr int32 PoolSize = 48;
+	static constexpr float FinishTime = 5.6f;
+	static constexpr int32 NumWaves = 3;              // rolling waves of fists, each rippling from the middle outwards
+	static constexpr float WaveGap = 0.62f;           // seconds between the start of two waves
+	static constexpr float RollSpan = 0.50f;          // seconds a wave takes to ripple from the centre to the edge
+	static constexpr float FinisherBirth = 3.5f;     // the huge closing fist appears
+	static constexpr float FinisherHover = 0.75f;
+	static constexpr int32 PoolSize = 80;
 };

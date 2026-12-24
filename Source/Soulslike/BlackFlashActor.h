@@ -11,6 +11,18 @@ class UMaterialInstanceDynamic;
 class UPostProcessComponent;
 class UMaterialInstanceDynamic;
 
+/** How big and how much of the Black Flash to play. The defaults are the full punch effect. */
+struct FBlackFlashStyle
+{
+	float Scale = 1.f;          // sizes of the lightning, core and ring
+	float HitStop = 0.18f;       // seconds of near-freeze at the start (0 = none)
+	bool bImpactFrames = true;   // the inverted / positive / red stills
+	bool bGrade = true;          // the dark-red screen drop afterwards
+	bool bBurst = true;          // core, shell, shockwave ring and sparks
+	float BoltScale = 1.f;      // multiplies the number of lightning bolts
+	float Duration = 1.0f;      // seconds the actor lives
+};
+
 /**
  * Yuji Itadori's Black Flash (Jujutsu Kaisen), modelled on how the anime stages it:
  *  - a one-frame white impact flash, then the screen drops into dark red
@@ -29,7 +41,7 @@ public:
 	ABlackFlashActor();
 
 	/** Plays the effect at Location. Direction points from the puncher towards the target. */
-	void Begin(const FVector& Location, const FVector& Direction);
+	void Begin(const FVector& Location, const FVector& Direction, const FBlackFlashStyle& InStyle = FBlackFlashStyle());
 
 	virtual void Tick(float DeltaSeconds) override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
@@ -80,10 +92,9 @@ private:
 	FVector Forward = FVector::ForwardVector;
 	int32 NextWave = 0;
 	float Time = 0.f;
+	FBlackFlashStyle Style;
 	bool bHitStopActive = false;
 	float SavedDilation = 1.f;
 
-	static constexpr float TotalDuration = 1.0f;
-	static constexpr float HitStopDuration = 0.18f;
 	static constexpr float HitStopDilation = 0.04f;
 };

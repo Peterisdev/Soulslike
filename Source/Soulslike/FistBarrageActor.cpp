@@ -3,7 +3,10 @@
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
 #include "Animation/AnimSequence.h"
+#include "Components/PostProcessComponent.h"
 #include "Components/SceneComponent.h"
+#include "GameFramework/SpringArmComponent.h"
+#include "Sound/SoundWaveProcedural.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/CollisionProfile.h"
@@ -85,6 +88,20 @@ AFistBarrageActor::AFistBarrageActor()
 	CylinderMesh = CylinderFinder.Object;
 	PlaneMesh = PlaneFinder.Object;
 	FxMaterial = MatFinder.Object;
+
+	// A gentle dark-red grade over the whole skill (the Black Flash has its own, stronger one).
+	Grade = CreateDefaultSubobject<UPostProcessComponent>(TEXT("Grade"));
+	Grade->SetupAttachment(Root);
+	Grade->bUnbound = true;
+	Grade->Priority = 80.f;
+	Grade->BlendWeight = 0.f;
+	FPostProcessSettings& GS = Grade->Settings;
+	GS.bOverride_ColorGain = true;
+	GS.bOverride_ColorSaturation = true;
+	GS.bOverride_VignetteIntensity = true;
+	GS.ColorGain = FVector4(0.78f, 0.50f, 0.50f, 1.f);
+	GS.ColorSaturation = FVector4(0.75f, 0.50f, 0.50f, 1.f);
+	GS.VignetteIntensity = 1.3f;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -245,6 +262,25 @@ void AFistBarrageActor::Begin(APawn* InCaster)
 		UE_LOG(LogTemp, Warning, TEXT("FistBarrage: SM_SpiritFistMesh not found, using the primitive fist"));
 	}
 
+	// Glows that gather in the hands while the skill charges.
+	for (int32 i = 0; i < 2; ++i)
+	{
+		UStaticMeshComponent* O = NewObject<UStaticMeshComponent>(this);
+		O->SetStaticMesh(SphereMesh);
+		O->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		O->SetCastShadow(false);
+		O->bAffectDynamicIndirectLighting = false;
+		O->SetMobility(EComponentMobility::Movable);
+		O->SetupAttachment(GetRootComponent());
+		O->RegisterComponent();
+		ChargeMat[i] = UMaterialInstanceDynamic::Create(GlowMaterial ? GlowMaterial.Get() : FxMaterial.Get(), this);
+		O->SetMaterial(0, ChargeMat[i]);
+		O->SetVisibility(false);
+		ChargeOrb[i] = O;
+	}
+	DebrisMat = UMaterialInstanceDynamic::Create(FxMaterial, this);
+	DebrisMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.03f, 0.f, 0.005f, 1.f));
+
 	StartLocation = Caster->GetActorLocation();
 	MeleeDamage = SoulslikeUtil::GetPlayerMeleeDamage(Caster);
 
@@ -381,32 +417,53 @@ void AFistBarrageActor::StartBarrage()
 			if (!bBody && !bArms) { Cells.Add(FVector2D(L, Z)); }
 		}
 	}
-	// One fixed shuffled order, repeated: a cell is only reused after every other cell, so fists alive together never share a spot.
-	SlotOrder.Reset();
-	for (int32 s = 0; s < Cells.Num(); ++s) { SlotOrder.Add(s); }
-	for (int32 s = SlotOrder.Num() - 1; s > 0; --s) { SlotOrder.Swap(s, FMath::RandRange(0, s)); }
+	// Waves ripple outwards: every cell of the lattice fires once per wave, the middle ones first and the edges last.
+	const FVector2D Centre(0.f, ArmZ + Cell);
+	float MaxD = 1.f;
+	for (const FVector2D& C2 : Cells) { MaxD = FMath::Max(MaxD, (C2 - Centre).Size()); }
+	const float MaxLatCell = Cell * 4.f;
 
 	Plan.Reset();
 	NextPlan = 0;
-	for (int32 i = 0; i < NumFists; ++i)
+	for (int32 W = 0; W < NumWaves; ++W)
+	{
+		for (const FVector2D& Cell2 : Cells)
+		{
+			FPlan P;
+			const float R = (Cell2 - Centre).Size() / MaxD; // 0 in the middle, 1 at the edge
+			P.Birth = BarrageStart + W * WaveGap + R * RollSpan + FMath::FRandRange(0.f, 0.03f);
+			P.bAlt = (FMath::RandRange(0, 2) == 0);
+			P.bHeavy = (R > 0.3f && FMath::FRand() < 0.14f);
+			P.Scale = P.bHeavy ? FMath::FRandRange(1.45f, 1.7f) : FMath::FRandRange(0.85f, 1.0f);
+			P.Speed = P.bHeavy ? 0.75f : FMath::FRandRange(0.95f, 1.35f);
+			P.Hover = P.bHeavy ? 0.5f : HoverTime;
+			P.Start = Origin + Right * Cell2.X + Aim * PlaneDepth + FVector(0.f, 0.f, Cell2.Y);
+			// Each one fires dead straight at the strip; the side it hits follows the side it came from, so the impacts roll outwards too.
+			const float Lat = CenterLat + (Cell2.X / MaxLatCell) * HalfWidth * 0.8f + FMath::FRandRange(-0.25f, 0.25f) * HalfWidth;
+			const float Depth = BaseDepth + FMath::FRandRange(-110.f, 110.f);
+			FVector Pt = Origin + Aim * Depth + Right * Lat;
+			P.GroundZ = GroundAt(Pt);
+			Pt.Z = P.GroundZ + FMath::FRandRange(20.f, 170.f);
+			P.End = Pt;
+			Plan.Add(P);
+		}
+	}
+	// The closing blow: one huge fist that comes down on the middle of the strip.
 	{
 		FPlan P;
-		const float K = static_cast<float>(i) / NumFists;
-		P.Birth = BarrageStart + BarrageDuration * FMath::Pow(K, 0.9f);
-		P.bAlt = (FMath::RandRange(0, 2) == 0);
-		P.Scale = FMath::FRandRange(0.85f, 1.0f);
-
-		const FVector2D& Cell2 = Cells[SlotOrder[i % SlotOrder.Num()]];
-		P.Start = Origin + Right * Cell2.X + Aim * PlaneDepth + FVector(0.f, 0.f, Cell2.Y);
-		// Each one fires dead straight at a point somewhere in the strip.
-		const float Lat = FMath::FRandRange(CenterLat - HalfWidth, CenterLat + HalfWidth);
-		const float Depth = BaseDepth + FMath::FRandRange(-110.f, 110.f);
-		FVector Pt = Origin + Aim * Depth + Right * Lat;
-		Pt.Z = GroundAt(Pt) + FMath::FRandRange(20.f, 170.f);
+		P.Birth = FinisherBirth;
+		P.bFinisher = true;
+		P.Scale = 4.2f;
+		P.Speed = 0.85f;
+		P.Hover = FinisherHover;
+		P.Start = Origin - Aim * 230.f + FVector(0.f, 0.f, 255.f);
+		FVector Pt = Origin + Aim * BaseDepth + Right * CenterLat;
+		P.GroundZ = GroundAt(Pt);
+		Pt.Z = P.GroundZ + 70.f;
 		P.End = Pt;
 		Plan.Add(P);
 	}
-	UE_LOG(LogTemp, Log, TEXT("FistBarrage: barrage, %d fists, strip %.0f cm wide"), Plan.Num(), HalfWidth * 2.f);
+	Plan.Sort([](const FPlan& A, const FPlan& B) { return A.Birth < B.Birth; });	UE_LOG(LogTemp, Log, TEXT("FistBarrage: barrage, %d fists in %d waves, strip %.0f cm wide"), Plan.Num(), NumWaves, HalfWidth * 2.f);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -520,7 +577,11 @@ AFistBarrageActor::FFist* AFistBarrageActor::ActivateFist(const FPlan& P)
 	F->End = P.End;
 	F->Birth = P.Birth;
 	F->Scale = P.Scale;
-	F->Travel = FMath::Max(FVector::Dist(P.Start, P.End) / FistSpeed, 0.05f);
+	F->Hover = P.Hover;
+	F->GroundZ = P.GroundZ;
+	F->bHeavy = P.bHeavy;
+	F->bFinisher = P.bFinisher;
+	F->Travel = FMath::Max(FVector::Dist(P.Start, P.End) / (FistSpeed * P.Speed), 0.05f);
 
 	// Black armour with red light, some of them dark crimson.
 	const FLinearColor Base = P.bAlt ? FLinearColor(0.045f, 0.f, 0.002f) : FLinearColor(0.004f, 0.002f, 0.002f);
@@ -540,11 +601,41 @@ void AFistBarrageActor::Impact(FFist& F)
 {
 	F.bImpacted = true;
 	F.ImpactTime = Time;
-	ApplyHit(F.End, 140.f, MeleeDamage * 0.15f);
 	SetFistVisible(F, false);
 	F.Portal->SetVisibility(false);
-}
 
+	const FVector Ground(F.End.X, F.End.Y, F.GroundZ);
+	if (F.bFinisher)
+	{
+		ApplyHit(F.End, 460.f, MeleeDamage * 2.f);
+		AddCrack(Ground, 700.f);
+		AddCrack(Ground, 420.f);
+		AddDebris(Ground + FVector(0, 0, 30.f), 34, 1500.f, 26.f);
+		FinisherShake = 2.6f;
+		bFinisherLanded = true;
+		FinisherLandTime = Time;
+		FinisherPoint = F.End;
+		FBlackFlashStyle Big;
+		Big.Scale = 2.3f;
+		Big.HitStop = 0.16f;
+		Big.Duration = 1.0f;
+		SpawnFlash(F.End, Aim, Big);
+		PlaySynth(3, 1.0f, 1.f);
+		return;
+	}
+	ApplyHit(F.End, F.bHeavy ? 220.f : 140.f, MeleeDamage * (F.bHeavy ? 0.4f : 0.15f));
+	AddCrack(Ground, (F.bHeavy ? 3.4f : 2.5f) * FB::U * F.Scale * 0.6f * 2.f);
+	if (F.bHeavy || (++WhooshCounter % 3) == 0)
+	{
+		AddDebris(Ground + FVector(0, 0, 15.f), F.bHeavy ? 9 : 4, F.bHeavy ? 650.f : 420.f, F.bHeavy ? 14.f : 8.f);
+	}
+	ShakeEnergy = FMath::Min(ShakeEnergy + (F.bHeavy ? 0.22f : 0.05f), 1.2f);
+	if (Time - LastPunchSound > 0.045f)
+	{
+		LastPunchSound = Time;
+		PlaySynth(1, F.bHeavy ? 0.9f : 0.5f, F.bHeavy ? 0.8f : FMath::FRandRange(0.95f, 1.15f));
+	}
+}
 void AFistBarrageActor::UpdateFist(FFist& F)
 {
 	using namespace FB;
@@ -574,7 +665,7 @@ void AFistBarrageActor::UpdateFist(FFist& F)
 
 	const FVector Dir = (F.End - F.Start).GetSafeNormal();
 	const FQuat Rot = FRotationMatrix::MakeFromX(Dir).ToQuat();
-	const float FlightT = T - HoverTime;
+	const float FlightT = T - F.Hover;
 	const FVector Pos = FlightT <= 0.f ? F.Start : FMath::Lerp(F.Start, F.End, FMath::Clamp(FlightT / F.Travel, 0.f, 1.f));
 
 	// The fist appears just after the ripple opens.
@@ -590,7 +681,7 @@ void AFistBarrageActor::UpdateFist(FFist& F)
 	F.AuraMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(Red.R * 1.6f, Red.G * 1.6f, Red.B * 1.6f, FlightT > 0.f ? (GlowMaterial ? 0.30f : 0.12f) : (GlowMaterial ? 0.22f : 0.08f)));
 
 	// Ripple left at the spawn point: opens, holds while the fist hovers, closes when it fires.
-	const float PortalAlpha = FMath::Clamp(0.55f * (T < HoverTime ? 1.f : 1.f - (T - HoverTime) / 0.2f), 0.f, 0.55f);
+	const float PortalAlpha = FMath::Clamp(0.55f * (T < F.Hover ? 1.f : 1.f - (T - F.Hover) / 0.2f), 0.f, 0.55f);
 	if (PortalAlpha > 0.01f)
 	{
 		const float D = 1.7f * (U / 100.f) * S * (0.55f + 0.45f * EaseOut(T / 0.18f));
@@ -619,9 +710,30 @@ void AFistBarrageActor::Tick(float DeltaSeconds)
 	{
 		return;
 	}
-	Time += FMath::Min(DeltaSeconds, 0.1f);
+	const float Dt = FMath::Min(DeltaSeconds, 0.1f);
+	Time += Dt;
 
 	DriveCaster();
+	UpdateCharge();
+
+	if (!bRumbled && Time > 0.12f)
+	{
+		bRumbled = true;
+		PlaySynth(0, 0.8f, 1.f);
+	}
+	// The moment the T-pose is complete: a short freeze and a flash of black lightning, like the landing of a heavy technique.
+	if (!bSnapDone && Time >= BarrageStart - 0.02f)
+	{
+		bSnapDone = true;
+		FBlackFlashStyle Snap;
+		Snap.Scale = 1.1f;
+		Snap.HitStop = 0.09f;
+		Snap.bImpactFrames = false;
+		Snap.BoltScale = 0.8f;
+		Snap.Duration = 0.7f;
+		SpawnFlash(Caster->GetActorLocation() + FVector(0.f, 0.f, 20.f) + Aim * 80.f, Aim, Snap);
+		PlaySynth(3, 0.55f, 1.35f);
+	}
 
 	// Build the pool of fists during the flip so nothing has to be created mid-barrage.
 	for (int32 i = 0; i < 3 && Pool.Num() < PoolSize && Time < BarrageStart; ++i)
@@ -635,6 +747,11 @@ void AFistBarrageActor::Tick(float DeltaSeconds)
 	}
 	if (bBarrageStarted)
 	{
+		while (WavesAnnounced < NumWaves && Time >= BarrageStart + WavesAnnounced * WaveGap)
+		{
+			PlaySynth(2, 0.7f, 1.f - 0.08f * WavesAnnounced);
+			++WavesAnnounced;
+		}
 		while (NextPlan < Plan.Num() && Time >= Plan[NextPlan].Birth)
 		{
 			ActivateFist(Plan[NextPlan++]);
@@ -648,12 +765,292 @@ void AFistBarrageActor::Tick(float DeltaSeconds)
 		}
 	}
 
+	UpdateExtras(Dt);
+	DriveCamera(Dt);
+
 	if (Time >= FinishTime)
 	{
 		Finish();
 	}
 }
 
+// ---------------------------------------------------------------------------------------------
+// Finishing touches: charge-up, ground cracks, debris, camera, sound
+// ---------------------------------------------------------------------------------------------
+
+void AFistBarrageActor::SpawnFlash(const FVector& At, const FVector& Dir, const FBlackFlashStyle& Style)
+{
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	if (ABlackFlashActor* Fx = GetWorld()->SpawnActor<ABlackFlashActor>(ABlackFlashActor::StaticClass(), FTransform::Identity, Params))
+	{
+		Fx->Begin(At, Dir, Style);
+	}
+}
+
+void AFistBarrageActor::UpdateCharge()
+{
+	using namespace FB;
+	constexpr float ChargeStart = 0.8f;
+	const float ChargeEnd = BarrageStart + 0.12f;
+	const bool bOn = Time >= ChargeStart && Time < ChargeEnd;
+	const ACharacter* Ch = Cast<ACharacter>(Caster);
+	USkeletalMeshComponent* Mesh = Ch ? Ch->GetMesh() : nullptr;
+	for (int32 i = 0; i < 2; ++i)
+	{
+		if (!ChargeOrb[i])
+		{
+			continue;
+		}
+		if (!bOn || !Mesh)
+		{
+			ChargeOrb[i]->SetVisibility(false);
+			continue;
+		}
+		const float K = (Time - ChargeStart) / (ChargeEnd - ChargeStart);
+		const float Pulse = 1.f + 0.22f * FMath::Sin(Time * 42.f + i * 2.f);
+		const float Size = (0.25f + 0.85f * EaseOut(K)) * (U / 100.f) * 1.1f * Pulse;
+		ChargeOrb[i]->SetVisibility(true);
+		ChargeOrb[i]->SetWorldLocation(Mesh->GetSocketLocation(i == 0 ? FName(TEXT("hand_l")) : FName(TEXT("hand_r"))));
+		ChargeOrb[i]->SetWorldScale3D(FVector(Size));
+		ChargeMat[i]->SetVectorParameterValue(TEXT("Color"), FLinearColor(Red.R * 2.4f, Red.G * 2.4f, Red.B * 2.4f, 0.28f + 0.35f * K));
+	}
+	// Black lightning crawling off the hands.
+	if (bOn && Mesh && Time >= 0.95f && Time >= NextChargeBolt)
+	{
+		NextChargeBolt = Time + 0.1f;
+		ChargeSide ^= 1;
+		const FVector Hand = Mesh->GetSocketLocation(ChargeSide == 0 ? FName(TEXT("hand_l")) : FName(TEXT("hand_r")));
+		const FVector Out = (Hand - Caster->GetActorLocation()).GetSafeNormal();
+		FBlackFlashStyle Crackle;
+		Crackle.Scale = 0.35f + 0.45f * (Time - 0.95f) / FMath::Max(ChargeEnd - 0.95f, 0.01f);
+		Crackle.HitStop = 0.f;
+		Crackle.bImpactFrames = false;
+		Crackle.bGrade = false;
+		Crackle.bBurst = false;
+		Crackle.BoltScale = 0.22f;
+		Crackle.Duration = 0.3f;
+		SpawnFlash(Hand, Out, Crackle);
+	}
+}
+
+void AFistBarrageActor::AddCrack(const FVector& OnGround, float Size)
+{
+	if (!RiftMaterial || !PlaneMesh || Cracks.Num() >= 170)
+	{
+		return;
+	}
+	Cracks.Add(MakeUnique<FCrack>());
+	FCrack& K = *Cracks.Last();
+	UStaticMeshComponent* C = NewObject<UStaticMeshComponent>(this);
+	C->SetStaticMesh(PlaneMesh);
+	C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	C->SetCastShadow(false);
+	C->SetReceivesDecals(false);
+	C->bAffectDynamicIndirectLighting = false;
+	C->SetMobility(EComponentMobility::Movable);
+	C->SetupAttachment(GetRootComponent());
+	C->RegisterComponent();
+	K.MID = UMaterialInstanceDynamic::Create(RiftMaterial, this);
+	K.MID->SetScalarParameterValue(TEXT("Seed"), FMath::FRandRange(0.f, 50.f));
+	K.MID->SetVectorParameterValue(TEXT("Color"), FLinearColor(FB::HotRed.R * 1.5f, FB::HotRed.G * 1.5f, FB::HotRed.B * 1.5f, 0.f));
+	C->SetMaterial(0, K.MID);
+	C->SetWorldLocationAndRotation(OnGround + FVector(0.f, 0.f, 2.f), FRotator(0.f, FMath::FRandRange(0.f, 360.f), 0.f));
+	C->SetWorldScale3D(FVector(Size / 100.f, Size / 100.f, 1.f));
+	K.Comp = C;
+	K.Birth = Time;
+	K.Scale = Size;
+}
+
+void AFistBarrageActor::AddDebris(const FVector& At, int32 Count, float Power, float Size)
+{
+	constexpr int32 MaxDebris = 170;
+	if (!CubeMesh || !DebrisMat)
+	{
+		return;
+	}
+	for (int32 i = 0; i < Count; ++i)
+	{
+		const int32 Slot = (NextDebris++) % MaxDebris;
+		if (DebrisPool.Num() <= Slot)
+		{
+			DebrisPool.AddDefaulted();
+			UStaticMeshComponent* C = NewObject<UStaticMeshComponent>(this);
+			C->SetStaticMesh(CubeMesh);
+			C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			C->SetCastShadow(false);
+			C->SetReceivesDecals(false);
+			C->bAffectDynamicIndirectLighting = false;
+			C->SetMobility(EComponentMobility::Movable);
+			C->SetupAttachment(GetRootComponent());
+			C->RegisterComponent();
+			C->SetMaterial(0, DebrisMat);
+			DebrisPool.Last().Comp = C;
+		}
+		FDebris& D = DebrisPool[Slot];
+		const FVector Dir = (FVector(FMath::FRandRange(-1.f, 1.f), FMath::FRandRange(-1.f, 1.f), FMath::FRandRange(0.5f, 1.6f))).GetSafeNormal();
+		D.Vel = Dir * Power * FMath::FRandRange(0.5f, 1.f);
+		D.Spin = FVector(FMath::FRandRange(-400.f, 400.f), FMath::FRandRange(-400.f, 400.f), FMath::FRandRange(-400.f, 400.f));
+		D.Birth = Time;
+		D.Life = FMath::FRandRange(0.5f, 0.95f);
+		D.Size = Size * FMath::FRandRange(0.5f, 1.2f);
+		D.Comp->SetVisibility(true);
+		D.Comp->SetWorldLocationAndRotation(At, FRotator(FMath::FRandRange(0.f, 360.f), FMath::FRandRange(0.f, 360.f), 0.f));
+		D.Comp->SetWorldScale3D(FVector(D.Size / 100.f, D.Size / 100.f * FMath::FRandRange(0.6f, 1.f), D.Size / 100.f * FMath::FRandRange(0.4f, 0.9f)));
+	}
+}
+
+void AFistBarrageActor::UpdateExtras(float Dt)
+{
+	const float FadeOut = FMath::Clamp((FinishTime - Time) / 1.0f, 0.f, 1.f);
+	for (TUniquePtr<FCrack>& K : Cracks)
+	{
+		const float Age = Time - K->Birth;
+		if (Age < 0.2f || FadeOut < 1.f)
+		{
+			const float A = FMath::Clamp(Age / 0.08f, 0.f, 1.f) * FadeOut;
+			K->MID->SetVectorParameterValue(TEXT("Color"), FLinearColor(FB::HotRed.R * 1.5f, FB::HotRed.G * 1.5f, FB::HotRed.B * 1.5f, A));
+		}
+	}
+	for (FDebris& D : DebrisPool)
+	{
+		const float Age = Time - D.Birth;
+		if (!D.Comp || !D.Comp->IsVisible())
+		{
+			continue;
+		}
+		if (Age >= D.Life)
+		{
+			D.Comp->SetVisibility(false);
+			continue;
+		}
+		D.Vel.Z -= 1500.f * Dt;
+		D.Comp->AddWorldOffset(D.Vel * Dt);
+		D.Comp->AddLocalRotation(FRotator(D.Spin.X * Dt, D.Spin.Y * Dt, D.Spin.Z * Dt));
+		const float Shrink = 1.f - FMath::Clamp((Age / D.Life - 0.6f) / 0.4f, 0.f, 1.f);
+		const float S = D.Size / 100.f * Shrink;
+		D.Comp->SetWorldScale3D(FVector(S, S * 0.8f, S * 0.6f));
+	}
+}
+
+void AFistBarrageActor::DriveCamera(float Dt)
+{
+	// Screen: a gentle dark-red grade that builds with the charge and clears after the final blow.
+	if (Grade)
+	{
+		Grade->BlendWeight = FMath::Clamp((Time - 0.7f) / 0.8f, 0.f, 1.f) * FMath::Clamp((FinishTime - Time) / 1.0f, 0.f, 1.f) * 0.65f;
+	}
+	// Pull the camera back a little so the whole net of fists is in view.
+	if (!bArmSaved && Caster)
+	{
+		Arm = Caster->FindComponentByClass<USpringArmComponent>();
+		if (Arm.IsValid())
+		{
+			SavedArmLength = Arm->TargetArmLength;
+			bArmSaved = true;
+		}
+	}
+	if (bArmSaved && Arm.IsValid())
+	{
+		const float Z = FMath::Clamp((Time - 0.2f) / 1.0f, 0.f, 1.f) * FMath::Clamp((FinishTime - Time) / 0.9f, 0.f, 1.f);
+		Arm->TargetArmLength = SavedArmLength + 150.f * Z * Z * (3.f - 2.f * Z);
+	}
+	// Shake: a constant tremor under the barrage, a kick on every heavy landing and a big one for the final blow.
+	ShakeEnergy = FMath::Max(0.f, ShakeEnergy - 3.f * Dt);
+	FinisherShake = FMath::Max(0.f, FinisherShake - 2.4f * Dt);
+	const float Base = (bBarrageStarted && Time < FinishTime - 0.6f) ? 0.1f : 0.f;
+	const float Mag = Base + ShakeEnergy + FinisherShake;
+	const FRotator Shake(
+		(FMath::Sin(Time * 53.f) * 0.6f + FMath::Sin(Time * 97.f + 1.f) * 0.4f) * Mag,
+		(FMath::Sin(Time * 61.f + 2.f) * 0.6f + FMath::Sin(Time * 89.f) * 0.4f) * Mag,
+		0.f);
+	if (APlayerController* PC = CasterPC.Get())
+	{
+		PC->SetControlRotation(PC->GetControlRotation() - AppliedShake + Shake);
+		AppliedShake = Shake;
+	}
+}
+
+void AFistBarrageActor::RestoreCamera()
+{
+	if (Grade)
+	{
+		Grade->BlendWeight = 0.f;
+	}
+	if (bArmSaved && Arm.IsValid())
+	{
+		Arm->TargetArmLength = SavedArmLength;
+	}
+	bArmSaved = false;
+	if (APlayerController* PC = CasterPC.Get())
+	{
+		PC->SetControlRotation(PC->GetControlRotation() - AppliedShake);
+	}
+	AppliedShake = FRotator::ZeroRotator;
+}
+
+void AFistBarrageActor::PlaySynth(int32 Kind, float Volume, float Pitch)
+{
+	if (!GetWorld() || GetWorld()->GetNetMode() == NM_DedicatedServer)
+	{
+		return;
+	}
+	// Short synthesised effects: a rising rumble, a punch, a whoosh and a heavy boom. No audio assets needed.
+	constexpr int32 Rate = 22050;
+	const float Len = Kind == 0 ? 1.6f : Kind == 1 ? 0.22f : Kind == 2 ? 0.4f : 1.5f;
+	const int32 N = FMath::RoundToInt(Len * Rate);
+	TArray<int16> Pcm;
+	Pcm.SetNumUninitialized(N);
+	float Lp = 0.f, Ph = 0.f;
+	for (int32 i = 0; i < N; ++i)
+	{
+		const float T = static_cast<float>(i) / Rate;
+		const float U01 = T / Len;
+		const float Noise = FMath::FRand() * 2.f - 1.f;
+		float S = 0.f;
+		switch (Kind)
+		{
+		case 0: // rising rumble
+		{
+			Lp += (Noise - Lp) * 0.02f;
+			const float Env = FMath::Pow(U01, 1.5f) * (1.f - FMath::Pow(U01, 6.f));
+			Ph += 2.f * PI * (38.f + 20.f * U01) * Pitch / Rate;
+			S = (0.6f * FMath::Sin(Ph) + 2.4f * Lp) * Env;
+			break;
+		}
+		case 1: // punch
+		{
+			Ph += 2.f * PI * (45.f + 110.f * FMath::Exp(-T * 28.f)) * Pitch / Rate;
+			Lp += (Noise - Lp) * 0.35f;
+			S = FMath::Sin(Ph) * FMath::Exp(-T * 16.f) + Lp * 0.9f * FMath::Exp(-T * 45.f);
+			break;
+		}
+		case 2: // whoosh
+		{
+			Lp += (Noise - Lp) * (0.05f + 0.25f * U01);
+			const float Env = FMath::Square(FMath::Sin(PI * U01));
+			S = Lp * 3.f * Env;
+			break;
+		}
+		default: // boom
+		{
+			Ph += 2.f * PI * (26.f + 60.f * FMath::Exp(-T * 5.f)) * Pitch / Rate;
+			Lp += (Noise - Lp) * 0.08f;
+			S = FMath::Sin(Ph) * FMath::Exp(-T * 2.6f) + Lp * 2.f * FMath::Exp(-T * 5.f) + Noise * 0.8f * FMath::Exp(-T * 60.f);
+			break;
+		}
+		}
+		Pcm[i] = static_cast<int16>(FMath::Clamp(S * 0.8f, -1.f, 1.f) * 32767.f);
+	}
+	USoundWaveProcedural* Wave = NewObject<USoundWaveProcedural>(this);
+	Wave->SetSampleRate(Rate);
+	Wave->NumChannels = 1;
+	Wave->Duration = Len;
+	Wave->SoundGroup = SOUNDGROUP_Default;
+	Wave->bLooping = false;
+	Wave->QueueAudio(reinterpret_cast<const uint8*>(Pcm.GetData()), N * sizeof(int16));
+	UGameplayStatics::PlaySound2D(this, Wave, Volume, 1.f);
+}
 void AFistBarrageActor::Finish()
 {
 	if (Phase == EPhase::Done)
@@ -673,6 +1070,7 @@ void AFistBarrageActor::Finish()
 		}
 	}
 	if (Caster) { Caster->SetCanBeDamaged(bSavedCanBeDamaged); }
+	RestoreCamera();
 	SetInputLocked(false);
 	ThawCaster();
 	Destroy();
@@ -685,6 +1083,7 @@ void AFistBarrageActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	{
 		Caster->SetCanBeDamaged(bSavedCanBeDamaged);
 	}
+	RestoreCamera();
 	SetInputLocked(false);
 	ThawCaster();
 	Super::EndPlay(EndPlayReason);

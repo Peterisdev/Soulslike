@@ -178,19 +178,19 @@ void ABlackFlashActor::AddBolt(const FVector& Dir, float Length, float Birth, fl
 void ABlackFlashActor::SpawnWave(int32 WaveIndex)
 {
 	using namespace BF;
-	const int32 Count = WaveBolts[WaveIndex];
+	const int32 Count = FMath::Max(1, FMath::RoundToInt(WaveBolts[WaveIndex] * Style.BoltScale));
 	for (int32 i = 0; i < Count; ++i)
 	{
 		FVector Dir = FMath::VRand();
 		if (i % 2 == 0) { Dir = (Forward + Dir * 0.7f).GetSafeNormal(); } // half of them drive along the punch
 		Dir = AwayFrom(Dir, Forward);
-		const float Length = FMath::FRandRange(220.f, WaveIndex < 2 ? 680.f : 460.f);
+		const float Length = FMath::FRandRange(220.f, WaveIndex < 2 ? 680.f : 460.f) * Style.Scale;
 		const float Life = (WaveIndex == 0) ? FMath::FRandRange(0.2f, 0.32f) : FMath::FRandRange(0.1f, 0.19f);
-		AddBolt(Dir, Length, Time + FMath::FRandRange(0.f, 0.012f), Life, FMath::FRandRange(1.6f, 2.7f));
+		AddBolt(Dir, Length, Time + FMath::FRandRange(0.f, 0.012f), Life, FMath::FRandRange(1.6f, 2.7f) * Style.Scale);
 	}
 }
 
-void ABlackFlashActor::Begin(const FVector& Location, const FVector& Direction)
+void ABlackFlashActor::Begin(const FVector& Location, const FVector& Direction, const FBlackFlashStyle& InStyle)
 {
 	using namespace BF;
 	if (!CubeMesh || !SphereMesh || !FxMaterial)
@@ -198,11 +198,12 @@ void ABlackFlashActor::Begin(const FVector& Location, const FVector& Direction)
 		Destroy();
 		return;
 	}
+	Style = InStyle;
 	Origin = Location;
 	Forward = Direction.GetSafeNormal();
 
 	// Custom impact frames: a post-process material that is driven every tick (see UpdateImpactFrames).
-	if (ImpactMaterial)
+	if (ImpactMaterial && Style.bImpactFrames)
 	{
 		ImpactMID = UMaterialInstanceDynamic::Create(ImpactMaterial, this);
 		float CX = 0.5f, CY = 0.5f;
@@ -224,6 +225,8 @@ void ABlackFlashActor::Begin(const FVector& Location, const FVector& Direction)
 	}
 
 	// Small dark core that punches out and collapses, with a thin red shell around it.
+	if (Style.bBurst)
+	{
 	AddPiece(EKind::Core, SphereMesh, 0.f, 0.40f, Black, 1.f, 0.95f);
 	AddPiece(EKind::Shell, SphereMesh, 0.f, 0.22f, Red, 7.f, 0.35f);
 
@@ -250,22 +253,24 @@ void ABlackFlashActor::Begin(const FVector& Location, const FVector& Direction)
 		}
 	}
 
+	}
+
 	SpawnWave(0);
 	NextWave = 1;
 
 	// Thin streaks flying off the impact, red-hot and black.
-	for (int32 i = 0; i < 30; ++i)
+	for (int32 i = 0; Style.bBurst && i < 30; ++i)
 	{
 		const bool bRed = (i % 3) != 0;
 		FPiece& S = AddPiece(EKind::Spark, CubeMesh, FMath::FRandRange(0.f, 0.03f), FMath::FRandRange(0.28f, 0.6f),
 			bRed ? HotRed : Black, bRed ? 14.f : 1.f, 1.f);
 		S.A = Origin;
-		S.Vel = AwayFrom(FMath::VRand(), Forward) * FMath::FRandRange(500.f, 1900.f) + Forward * 450.f;
-		S.Width = FMath::FRandRange(26.f, 80.f); // streak length
+		S.Vel = AwayFrom(FMath::VRand(), Forward) * FMath::FRandRange(500.f, 1900.f) * Style.Scale + Forward * 450.f * Style.Scale;
+		S.Width = FMath::FRandRange(26.f, 80.f) * Style.Scale; // streak length
 	}
 
 	// Brief hit-stop, unless time is already being manipulated (e.g. Fist Barrage).
-	if (FMath::IsNearlyEqual(UGameplayStatics::GetGlobalTimeDilation(this), 1.f, 0.001f))
+	if (Style.HitStop > 0.f && FMath::IsNearlyEqual(UGameplayStatics::GetGlobalTimeDilation(this), 1.f, 0.001f))
 	{
 		SavedDilation = 1.f;
 		bHitStopActive = true;
@@ -327,14 +332,14 @@ void ABlackFlashActor::UpdatePiece(FPiece& P, float Real)
 		// Punches out in a few frames, then collapses to nothing.
 		const float Grow = EaseOut(T / 0.06f);
 		const float Collapse = (K < 0.35f) ? 1.f : 1.f - EaseOut((K - 0.35f) / 0.65f);
-		const float D = 140.f * Grow * Collapse;
-		P.Comp->SetWorldLocationAndRotation(Origin + Forward * 30.f, FQuat::Identity);
+		const float D = 140.f * Style.Scale * Grow * Collapse;
+		P.Comp->SetWorldLocationAndRotation(Origin + Forward * 30.f * Style.Scale, FQuat::Identity);
 		P.Comp->SetWorldScale3D(FVector(FMath::Max(D, 0.1f) / 100.f));
 		break;
 	}
 	case EKind::Shell:
 	{
-		const float D = FMath::Lerp(90.f, 320.f, EaseOut(K));
+		const float D = FMath::Lerp(90.f, 320.f, EaseOut(K)) * Style.Scale;
 		P.Comp->SetWorldLocationAndRotation(Origin + Forward * (D * 0.3f), FQuat::Identity); // grows away from the puncher
 		P.Comp->SetWorldScale3D(FVector(D / 100.f));
 		Alpha *= 1.f - K;
@@ -342,7 +347,7 @@ void ABlackFlashActor::UpdatePiece(FPiece& P, float Real)
 	}
 	case EKind::Ring:
 	{
-		const float R = 30.f + EaseOut(K) * 250.f;
+		const float R = (30.f + EaseOut(K) * 250.f) * Style.Scale;
 		const FVector A = Origin + (P.Vel * FMath::Cos(P.B.X) + P.Spin * FMath::Sin(P.B.X)) * R;
 		const FVector B = Origin + (P.Vel * FMath::Cos(P.B.Y) + P.Spin * FMath::Sin(P.B.Y)) * R;
 		PlaceBeam(P, A, B, P.Width * (1.f - K), 1.f);
@@ -410,7 +415,7 @@ void ABlackFlashActor::Tick(float DeltaSeconds)
 	const float Dbg = CVarBFDebugPhase.GetValueOnGameThread();
 	if (Dbg >= 0.f) { Time = Dbg; } else { Time += Real; }
 
-	if (bHitStopActive && Time >= HitStopDuration)
+	if (bHitStopActive && Time >= Style.HitStop)
 	{
 		RestoreTime();
 	}
@@ -427,7 +432,8 @@ void ABlackFlashActor::Tick(float DeltaSeconds)
 	// Screen: impact frames (custom post-process material), then a drop into dark red that fades over the effect.
 	UpdateImpactFrames();
 	FPostProcessSettings& S = PostProcess->Settings;
-	if (Time < BF::FramesEnd)
+	const bool bFrames = Style.bImpactFrames && Time < BF::FramesEnd;
+	if (bFrames)
 	{
 		// Neutral grade: the frames read their silhouettes from the plain scene.
 		S.ColorGain = FVector4(1.f, 1.f, 1.f, 1.f);
@@ -444,9 +450,9 @@ void ABlackFlashActor::Tick(float DeltaSeconds)
 		S.VignetteIntensity = 1.8f;
 		S.SceneFringeIntensity = 3.f;
 		S.BloomIntensity = 5.f;
-		PostProcess->BlendWeight = FMath::Exp(-(Time - BF::FramesEnd) * 4.5f);
-	}
-	if (Time >= TotalDuration && Dbg < 0.f)
+		const float GradeStart = Style.bImpactFrames ? BF::FramesEnd : 0.f;
+		PostProcess->BlendWeight = Style.bGrade ? FMath::Exp(-(Time - GradeStart) * 4.5f) : 0.f;
+	}	if (Time >= Style.Duration && Dbg < 0.f)
 	{
 		Destroy();
 	}
