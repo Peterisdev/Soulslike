@@ -490,7 +490,8 @@ AFistBarrageActor::FFist* AFistBarrageActor::CreateFist()
 
 	UMaterialInterface* Solid = FistMaterial ? FistMaterial.Get() : FxMaterial.Get();
 	F.MainMat = UMaterialInstanceDynamic::Create(Solid, this);
-	F.AccentMat = UMaterialInstanceDynamic::Create(Solid, this);
+	// Only the primitive-built fallback fist uses the accent material; an unreferenced MID would be garbage collected.
+	F.AccentMat = FistMesh ? nullptr : UMaterialInstanceDynamic::Create(Solid, this);
 	F.AuraMat = UMaterialInstanceDynamic::Create(GlowMaterial ? GlowMaterial.Get() : FxMaterial.Get(), this);
 	F.TrailMat = UMaterialInstanceDynamic::Create(TrailMaterial ? TrailMaterial.Get() : FxMaterial.Get(), this);
 	F.PortalMat = UMaterialInstanceDynamic::Create(RiftMaterial ? RiftMaterial.Get() : FxMaterial.Get(), this);
@@ -590,9 +591,12 @@ AFistBarrageActor::FFist* AFistBarrageActor::ActivateFist(const FPlan& P)
 	F->MainMat->SetVectorParameterValue(TEXT("Glow"), Glow);
 	F->MainMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(Base.R * 4.f, Base.G * 4.f, Base.B * 4.f, 1.f)); // fallback material
 	const FLinearColor AccentGlow(HotRed.R * 1.6f, HotRed.G * 1.6f, HotRed.B * 1.6f);
-	F->AccentMat->SetVectorParameterValue(TEXT("Base"), FLinearColor(0.02f, 0.f, 0.f));
-	F->AccentMat->SetVectorParameterValue(TEXT("Glow"), AccentGlow);
-	F->AccentMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(Red.R * 8.f, Red.G * 8.f, Red.B * 8.f, 1.f));
+	if (F->AccentMat)
+	{
+		F->AccentMat->SetVectorParameterValue(TEXT("Base"), FLinearColor(0.02f, 0.f, 0.f));
+		F->AccentMat->SetVectorParameterValue(TEXT("Glow"), AccentGlow);
+		F->AccentMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(Red.R * 8.f, Red.G * 8.f, Red.B * 8.f, 1.f));
+	}
 	F->TrailMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(HotRed.R * 1.3f, HotRed.G * 1.3f, HotRed.B * 1.3f, TrailMaterial ? 0.85f : 0.28f));
 	return F;
 }
