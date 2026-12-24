@@ -684,7 +684,19 @@ void AFistBarrageActor::UpdateFist(FFist& F)
 	}
 
 	const FVector Dir = (F.End - F.Start).GetSafeNormal();
-	const FQuat Rot = FRotationMatrix::MakeFromX(Dir).ToQuat();
+	// How the fist is turned: it travels from its origin to its target, but it is oriented like a punch thrown along the aim
+	// (mostly level, only slightly pitched, yaw mostly the aim) so the origin angles stay consistent across the whole net.
+	FVector Face;
+	{
+		const FRotator DirRot = Dir.Rotation();
+		const float AimYaw = Aim.Rotation().Yaw;
+		FRotator FaceRot;
+		FaceRot.Pitch = FMath::Clamp(DirRot.Pitch, -9.f, 4.f);
+		FaceRot.Yaw = AimYaw + FMath::FindDeltaAngleDegrees(AimYaw, DirRot.Yaw) * 0.3f;
+		FaceRot.Roll = 0.f;
+		Face = FaceRot.Vector();
+	}
+	const FQuat Rot = FRotationMatrix::MakeFromX(Face).ToQuat();
 	const float FlightT = T - F.Hover;
 	const FVector Pos = FlightT <= 0.f ? F.Start : FMath::Lerp(F.Start, F.End, FMath::Clamp(FlightT / F.Travel, 0.f, 1.f));
 
@@ -750,8 +762,8 @@ void AFistBarrageActor::UpdateFist(FFist& F)
 	{
 		const float D = (F.bFinisher ? 2.1f : 1.3f) * (U / 100.f) * S * (0.55f + 0.45f * EaseOut(T / 0.18f));
 		F.Portal->SetVisibility(true);
-		const FQuat RiftQuat = FRotationMatrix::MakeFromZ(Dir).ToQuat() * FQuat(FVector::ZAxisVector, FMath::DegreesToRadians(F.RiftRoll));
-		F.Portal->SetWorldLocationAndRotation(F.Start - Dir * (0.95f * U * S), RiftQuat);
+		const FQuat RiftQuat = FRotationMatrix::MakeFromZ(Face).ToQuat() * FQuat(FVector::ZAxisVector, FMath::DegreesToRadians(F.RiftRoll));
+		F.Portal->SetWorldLocationAndRotation(F.Start - Face * (0.95f * U * S), RiftQuat);
 		F.Portal->SetWorldScale3D(FVector(D, D, 1.f));
 		F.PortalMat->SetScalarParameterValue(TEXT("Seed"), F.RiftSeed);
 		const float Bright = F.bFinisher ? 3.4f : 1.8f;
@@ -760,7 +772,7 @@ void AFistBarrageActor::UpdateFist(FFist& F)
 		{
 			// Inner layer: smaller, turned, different crack pattern, white-hot.
 			F.Portal2->SetVisibility(true);
-			F.Portal2->SetWorldLocationAndRotation(F.Start - Dir * (0.93f * U * S), RiftQuat * FQuat(FVector::ZAxisVector, FMath::DegreesToRadians(38.f)));
+			F.Portal2->SetWorldLocationAndRotation(F.Start - Face * (0.93f * U * S), RiftQuat * FQuat(FVector::ZAxisVector, FMath::DegreesToRadians(38.f)));
 			F.Portal2->SetWorldScale3D(FVector(D * 0.66f, D * 0.66f, 1.f));
 			F.Portal2Mat->SetScalarParameterValue(TEXT("Seed"), F.RiftSeed + 23.7f);
 			F.Portal2Mat->SetVectorParameterValue(TEXT("Color"), FLinearColor(3.0f, 2.2f, 2.0f, PortalAlpha));
