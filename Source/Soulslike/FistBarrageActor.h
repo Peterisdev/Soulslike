@@ -14,7 +14,6 @@ class UAnimSequence;
 class UAnimMontage;
 class UPostProcessComponent;
 class USpringArmComponent;
-class USoundWaveProcedural;
 
 /**
  * The Fist Barrage skill.
@@ -111,7 +110,6 @@ private:
 	void RestoreCamera();
 	void UpdateCharge();
 	void SpawnFlash(const FVector& At, const FVector& Dir, const FBlackFlashStyle& Style);
-	void PlaySynth(int32 Kind, float Volume, float Pitch);
 
 	AActor* PickTarget() const;
 	void CollectTargets(TArray<AActor*>& Out) const;
@@ -148,15 +146,14 @@ private:
 	float ShakeEnergy = 0.f;
 	float FinisherShake = 0.f;
 	float NextChargeBolt = 0.f;
-	float LastPunchSound = -1.f;
 	int32 WhooshCounter = 0;
 	bool bSnapDone = false;
-	bool bRumbled = false;
-	int32 WavesAnnounced = 0;
 	int32 ChargeSide = 0;
 	bool bFinisherLanded = false;
 	float FinisherLandTime = 0.f;
 	FVector FinisherPoint = FVector::ZeroVector;
+	TArray<FVector> FramePoints; // everything that must stay in view: lattice corners, the finishing fist, the strike
+	float FrameExtra = 0.f;      // extra camera distance (cm) needed to keep FramePoints in view
 	TArray<FPlan> Plan;
 	int32 NextPlan = 0;
 	float CacheTime = -10.f;
