@@ -419,7 +419,6 @@ void AFistBarrageActor::StartBarrage()
 	const FVector2D Centre(0.f, ArmZ + Cell);
 	float MaxD = 1.f;
 	for (const FVector2D& C2 : Cells) { MaxD = FMath::Max(MaxD, (C2 - Centre).Size()); }
-	const float MaxLatCell = Cell * 3.f;
 
 	Plan.Reset();
 	NextPlan = 0;
