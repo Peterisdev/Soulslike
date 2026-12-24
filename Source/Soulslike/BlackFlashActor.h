@@ -21,6 +21,7 @@ struct FBlackFlashStyle
 	bool bBurst = true;          // core, shell, shockwave ring and sparks
 	bool bRingOnly = false;      // with bBurst: only the shockwave ring (a sonic boom), no core, shell or sparks
 	float FrameScale = 1.f;      // < 1 plays the impact-frame stills faster
+	float RingLife = 0.30f;     // seconds the shockwave ring takes to expand and fade
 	float BoltScale = 1.f;      // multiplies the number of lightning bolts
 	float Duration = 1.0f;      // seconds the actor lives
 };

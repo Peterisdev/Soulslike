@@ -253,7 +253,7 @@ void ABlackFlashActor::Begin(const FVector& Location, const FVector& Direction, 
 	{
 		for (int32 Layer = 0; Layer < 2; ++Layer)
 		{
-			FPiece& R = AddPiece(EKind::Ring, CubeMesh, 0.f, 0.30f, Layer == 0 ? Black : Red, Layer == 0 ? 1.f : 11.f, Layer == 0 ? 0.9f : 1.f);
+			FPiece& R = AddPiece(EKind::Ring, CubeMesh, 0.f, Style.RingLife, Layer == 0 ? Black : Red, Layer == 0 ? 1.f : 11.f, Layer == 0 ? 0.9f : 1.f);
 			R.Vel = U; R.Spin = V;
 			R.B = FVector(2.f * PI * i / RingSegs, 2.f * PI * (i + 1) / RingSegs, 0.f);
 			R.Width = Layer == 0 ? 7.f : 2.4f;

@@ -699,7 +699,8 @@ void AFistBarrageActor::UpdateFist(FFist& F)
 		Boom.bImpactFrames = !bLaunchFrames; // one flash for the pair, a ring for each fist
 		Boom.FrameScale = 0.4f;
 		Boom.bGrade = false;
-		Boom.Duration = 0.5f;
+		Boom.RingLife = 0.62f;
+		Boom.Duration = 0.8f;
 		bLaunchFrames = true;
 		SpawnFlash(F.Start, Dir, Boom);
 	}
