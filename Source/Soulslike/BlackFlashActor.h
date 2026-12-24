@@ -19,6 +19,8 @@ struct FBlackFlashStyle
 	bool bImpactFrames = true;   // the inverted / positive / red stills
 	bool bGrade = true;          // the dark-red screen drop afterwards
 	bool bBurst = true;          // core, shell, shockwave ring and sparks
+	bool bRingOnly = false;      // with bBurst: only the shockwave ring (a sonic boom), no core, shell or sparks
+	float FrameScale = 1.f;      // < 1 plays the impact-frame stills faster
 	float BoltScale = 1.f;      // multiplies the number of lightning bolts
 	float Duration = 1.0f;      // seconds the actor lives
 };

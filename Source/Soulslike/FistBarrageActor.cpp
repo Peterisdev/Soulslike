@@ -456,7 +456,7 @@ void AFistBarrageActor::StartBarrage()
 		P.Scale = 2.5f;
 		P.Speed = 0.85f;
 		P.Hover = FinisherHover;
-		P.Start = Origin + Right * (Side * 270.f) - Aim * 40.f + FVector(0.f, 0.f, 105.f);
+		P.Start = Origin + Right * (Side * 195.f) - Aim * 40.f + FVector(0.f, 0.f, 105.f);
 		FVector Pt = FinisherPoint - Right * (Side * 85.f);
 		P.GroundZ = GroundAt(Pt);
 		Pt.Z = P.GroundZ + 80.f;
@@ -580,6 +580,7 @@ AFistBarrageActor::FFist* AFistBarrageActor::ActivateFist(const FPlan& P)
 	F->GroundZ = P.GroundZ;
 	F->bHeavy = P.bHeavy;
 	F->bFinisher = P.bFinisher;
+	F->bLaunched = false;
 	F->Travel = FMath::Max(FVector::Dist(P.Start, P.End) / (FistSpeed * P.Speed), 0.05f);
 
 	// Black armour with red light, some of them dark crimson.
@@ -617,7 +618,8 @@ void AFistBarrageActor::Impact(FFist& F)
 			FinisherLandTime = Time;
 			AddCrack(FVector(FinisherPoint.X, FinisherPoint.Y, F.GroundZ), 760.f);
 			FBlackFlashStyle Big;
-			Big.Scale = 2.3f;
+			Big.Scale = 1.7f;
+			Big.BoltScale = 0.6f;
 			Big.HitStop = 0.16f;
 			Big.Duration = 1.0f;
 			SpawnFlash(FinisherPoint + FVector(0.f, 0.f, 20.f), Aim, Big);
@@ -669,18 +671,45 @@ void AFistBarrageActor::UpdateFist(FFist& F)
 		SetFistVisible(F, true);
 		F.Aura->SetVisibility(true);
 	}
+	// A fist right in front of the lens would show the inside of its open wrist: shrink it away as it gets close.
+	float NearK = 1.f;
+	if (const APlayerController* CamPC = CasterPC.Get())
+	{
+		if (CamPC->PlayerCameraManager)
+		{
+			NearK = FMath::SmoothStep(70.f, 230.f, static_cast<float>(FVector::Dist(Pos, CamPC->PlayerCameraManager->GetCameraLocation())));
+		}
+	}
 	F.Root->SetWorldLocationAndRotation(Pos, Rot);
-	F.Root->SetWorldScale3D(FVector(S));
+	F.Root->SetWorldScale3D(FVector(FMath::Max(S * NearK, 0.001f)));
 	F.Aura->SetWorldLocation(Pos);
 	F.Aura->SetWorldScale3D(FVector(1.9f * (U / 100.f) * S));
 	F.AuraMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(Red.R * 1.6f, Red.G * 1.6f, Red.B * 1.6f, FlightT > 0.f ? (GlowMaterial ? 0.30f : 0.12f) : (GlowMaterial ? 0.22f : 0.08f)));
 
+	// Sonic boom when a huge fist is let go: a flat shockwave ring (Black Flash style) with a quick impact-frame flash.
+	if (F.bFinisher && !F.bLaunched && FlightT >= 0.f)
+	{
+		F.bLaunched = true;
+		FBlackFlashStyle Boom;
+		Boom.Scale = 1.7f;
+		Boom.HitStop = 0.f;
+		Boom.bBurst = true;
+		Boom.bRingOnly = true;
+		Boom.BoltScale = 0.f;
+		Boom.bImpactFrames = !bLaunchFrames; // one flash for the pair, a ring for each fist
+		Boom.FrameScale = 0.4f;
+		Boom.bGrade = false;
+		Boom.Duration = 0.5f;
+		bLaunchFrames = true;
+		SpawnFlash(F.Start, Dir, Boom);
+	}
+
 	// The huge fists crackle with black lightning while they hang there.
-	if (F.bFinisher && T > 0.25f && T < F.Hover && Time >= F.NextCrackle)
+	if (F.bFinisher && T > 0.25f && T < F.Hover - 0.15f && Time >= F.NextCrackle)
 	{
 		F.NextCrackle = Time + 0.11f;
 		FBlackFlashStyle Crackle;
-		Crackle.Scale = 0.8f;
+		Crackle.Scale = 0.5f;
 		Crackle.HitStop = 0.f;
 		Crackle.bImpactFrames = false;
 		Crackle.bGrade = false;

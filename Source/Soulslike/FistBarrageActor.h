@@ -84,6 +84,7 @@ private:
 		float NextCrackle = 0.f;
 		bool bHeavy = false;
 		bool bFinisher = false;
+		bool bLaunched = false;
 		bool bActive = false;
 		bool bImpacted = false;
 	};
@@ -147,6 +148,7 @@ private:
 	bool bSnapDone = false;
 	int32 ChargeSide = 0;
 	bool bFinisherLanded = false;
+	bool bLaunchFrames = false;
 	float FinisherLandTime = 0.f;
 	FVector FinisherPoint = FVector::ZeroVector;
 

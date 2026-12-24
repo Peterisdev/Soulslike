@@ -178,6 +178,10 @@ void ABlackFlashActor::AddBolt(const FVector& Dir, float Length, float Birth, fl
 void ABlackFlashActor::SpawnWave(int32 WaveIndex)
 {
 	using namespace BF;
+	if (Style.BoltScale <= 0.f)
+	{
+		return;
+	}
 	const int32 Count = FMath::Max(1, FMath::RoundToInt(WaveBolts[WaveIndex] * Style.BoltScale));
 	for (int32 i = 0; i < Count; ++i)
 	{
@@ -227,8 +231,11 @@ void ABlackFlashActor::Begin(const FVector& Location, const FVector& Direction, 
 	// Small dark core that punches out and collapses, with a thin red shell around it.
 	if (Style.bBurst)
 	{
-	AddPiece(EKind::Core, SphereMesh, 0.f, 0.40f, Black, 1.f, 0.95f);
-	AddPiece(EKind::Shell, SphereMesh, 0.f, 0.22f, Red, 7.f, 0.35f);
+	if (!Style.bRingOnly)
+	{
+		AddPiece(EKind::Core, SphereMesh, 0.f, 0.40f, Black, 1.f, 0.95f);
+		AddPiece(EKind::Shell, SphereMesh, 0.f, 0.22f, Red, 7.f, 0.35f);
+	}
 
 	// Flat shockwave ring facing the camera (black body, red edge).
 	FVector CamLoc = Origin - Forward * 300.f;
@@ -259,7 +266,7 @@ void ABlackFlashActor::Begin(const FVector& Location, const FVector& Direction, 
 	NextWave = 1;
 
 	// Thin streaks flying off the impact, red-hot and black.
-	for (int32 i = 0; Style.bBurst && i < 30; ++i)
+	for (int32 i = 0; Style.bBurst && !Style.bRingOnly && i < 30; ++i)
 	{
 		const bool bRed = (i % 3) != 0;
 		FPiece& S = AddPiece(EKind::Spark, CubeMesh, FMath::FRandRange(0.f, 0.03f), FMath::FRandRange(0.28f, 0.6f),
@@ -390,10 +397,12 @@ void ABlackFlashActor::UpdateImpactFrames()
 	// All three are built from the shockwave-distorted, glitch-sliced scene, so the silhouettes are warped.
 	float FrameMix = 0.f, Invert = 0.f, RedMix = 0.f;
 	// Stills: 0.06 + 0.06 + 0.08 s, then a 0.10 s dissolve. Short enough that combat stays snappy.
-	if (Time < 0.060f)      { FrameMix = 1.f; Invert = 1.f; }
-	else if (Time < 0.120f) { FrameMix = 1.f; }
-	else if (Time < BF::FramesEnd) { FrameMix = 1.f; RedMix = 1.f; }
-	else                    { FrameMix = 1.f - BF::EaseOut((Time - BF::FramesEnd) / 0.10f); RedMix = 1.f; }
+	const float FS = Style.FrameScale;
+	const float End = BF::FramesEnd * FS;
+	if (Time < 0.060f * FS)      { FrameMix = 1.f; Invert = 1.f; }
+	else if (Time < 0.120f * FS) { FrameMix = 1.f; }
+	else if (Time < End)         { FrameMix = 1.f; RedMix = 1.f; }
+	else                         { FrameMix = 1.f - BF::EaseOut((Time - End) / (0.10f * FS)); RedMix = 1.f; }
 
 	const float Decay = FMath::Exp(-Time * 5.f);
 	ImpactMID->SetScalarParameterValue(TEXT("FrameMix"), FrameMix);
@@ -403,7 +412,7 @@ void ABlackFlashActor::UpdateImpactFrames()
 	ImpactMID->SetScalarParameterValue(TEXT("Ring"), Time * 2.4f);
 	ImpactMID->SetScalarParameterValue(TEXT("Slice"), FMath::Exp(-Time * 16.f));
 	ImpactMID->SetScalarParameterValue(TEXT("CA"), FMath::Exp(-Time * 7.f));
-	ImpactMID->SetScalarParameterValue(TEXT("EdgeGlow"), Time < BF::FramesEnd ? 0.f : FMath::Clamp(1.f - (Time - BF::FramesEnd) / 0.55f, 0.f, 1.f));
+	ImpactMID->SetScalarParameterValue(TEXT("EdgeGlow"), Time < End ? 0.f : FMath::Clamp(1.f - (Time - End) / 0.55f, 0.f, 1.f));
 }
 
 void ABlackFlashActor::Tick(float DeltaSeconds)
@@ -432,7 +441,8 @@ void ABlackFlashActor::Tick(float DeltaSeconds)
 	// Screen: impact frames (custom post-process material), then a drop into dark red that fades over the effect.
 	UpdateImpactFrames();
 	FPostProcessSettings& S = PostProcess->Settings;
-	const bool bFrames = Style.bImpactFrames && Time < BF::FramesEnd;
+	const float FramesEndT = BF::FramesEnd * Style.FrameScale;
+	const bool bFrames = Style.bImpactFrames && Time < FramesEndT;
 	if (bFrames)
 	{
 		// Neutral grade: the frames read their silhouettes from the plain scene.
@@ -450,7 +460,7 @@ void ABlackFlashActor::Tick(float DeltaSeconds)
 		S.VignetteIntensity = 1.8f;
 		S.SceneFringeIntensity = 3.f;
 		S.BloomIntensity = 5.f;
-		const float GradeStart = Style.bImpactFrames ? BF::FramesEnd : 0.f;
+		const float GradeStart = Style.bImpactFrames ? FramesEndT : 0.f;
 		PostProcess->BlendWeight = Style.bGrade ? FMath::Exp(-(Time - GradeStart) * 4.5f) : 0.f;
 	}	if (Time >= Style.Duration && Dbg < 0.f)
 	{
