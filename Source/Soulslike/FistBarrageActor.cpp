@@ -582,6 +582,23 @@ AFistBarrageActor::FFist* AFistBarrageActor::ActivateFist(const FPlan& P)
 	F->bHeavy = P.bHeavy;
 	F->bFinisher = P.bFinisher;
 	F->bLaunched = false;
+	if (P.bFinisher && !F->Portal2 && RiftMaterial && PlaneMesh)
+	{
+		// The finishers get a second, denser layer of cracks over the first.
+		UStaticMeshComponent* C = NewObject<UStaticMeshComponent>(this);
+		C->SetStaticMesh(PlaneMesh);
+		C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		C->SetCastShadow(false);
+		C->SetReceivesDecals(false);
+		C->bAffectDynamicIndirectLighting = false;
+		C->SetMobility(EComponentMobility::Movable);
+		C->SetupAttachment(GetRootComponent());
+		C->RegisterComponent();
+		F->Portal2Mat = UMaterialInstanceDynamic::Create(RiftMaterial, this);
+		C->SetMaterial(0, F->Portal2Mat);
+		C->SetVisibility(false);
+		F->Portal2 = C;
+	}
 	F->Travel = FMath::Max(FVector::Dist(P.Start, P.End) / (FistSpeed * P.Speed), 0.05f);
 
 	// Black armour with red light, some of them dark crimson.
@@ -607,6 +624,7 @@ void AFistBarrageActor::Impact(FFist& F)
 	F.ImpactTime = Time;
 	SetFistVisible(F, false);
 	F.Portal->SetVisibility(false);
+	if (F.Portal2) { F.Portal2->SetVisibility(false); }
 
 	const FVector Ground(F.End.X, F.End.Y, F.GroundZ);
 	if (F.bFinisher)
@@ -725,20 +743,32 @@ void AFistBarrageActor::UpdateFist(FFist& F)
 	}
 
 	// Ripple left at the spawn point: opens, holds while the fist hovers, closes when it fires.
-	const float PortalAlpha = FMath::Clamp(0.55f * (T < F.Hover ? 1.f : 1.f - (T - F.Hover) / 0.2f), 0.f, 0.55f);
+	const float PortalMax = F.bFinisher ? 1.0f : 0.55f; // the finishers' portals are much brighter
+	const float PortalAlpha = FMath::Clamp(PortalMax * (T < F.Hover ? 1.f : 1.f - (T - F.Hover) / 0.2f), 0.f, PortalMax);
 	if (PortalAlpha > 0.01f)
 	{
-		const float D = 1.3f * (U / 100.f) * S * (0.55f + 0.45f * EaseOut(T / 0.18f));
+		const float D = (F.bFinisher ? 2.1f : 1.3f) * (U / 100.f) * S * (0.55f + 0.45f * EaseOut(T / 0.18f));
 		F.Portal->SetVisibility(true);
 		const FQuat RiftQuat = FRotationMatrix::MakeFromZ(Dir).ToQuat() * FQuat(FVector::ZAxisVector, FMath::DegreesToRadians(F.RiftRoll));
 		F.Portal->SetWorldLocationAndRotation(F.Start - Dir * (0.95f * U * S), RiftQuat);
 		F.Portal->SetWorldScale3D(FVector(D, D, 1.f));
 		F.PortalMat->SetScalarParameterValue(TEXT("Seed"), F.RiftSeed);
-		F.PortalMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(HotRed.R * 1.8f, HotRed.G * 1.8f, HotRed.B * 1.8f, PortalAlpha / 0.55f));
+		const float Bright = F.bFinisher ? 3.4f : 1.8f;
+		F.PortalMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(HotRed.R * Bright, HotRed.G * Bright, HotRed.B * Bright, PortalAlpha / PortalMax));
+		if (F.Portal2)
+		{
+			// Inner layer: smaller, turned, different crack pattern, white-hot.
+			F.Portal2->SetVisibility(true);
+			F.Portal2->SetWorldLocationAndRotation(F.Start - Dir * (0.93f * U * S), RiftQuat * FQuat(FVector::ZAxisVector, FMath::DegreesToRadians(38.f)));
+			F.Portal2->SetWorldScale3D(FVector(D * 0.66f, D * 0.66f, 1.f));
+			F.Portal2Mat->SetScalarParameterValue(TEXT("Seed"), F.RiftSeed + 23.7f);
+			F.Portal2Mat->SetVectorParameterValue(TEXT("Color"), FLinearColor(3.0f, 2.2f, 2.0f, PortalAlpha));
+		}
 	}
 	else
 	{
 		F.Portal->SetVisibility(false);
+		if (F.Portal2) { F.Portal2->SetVisibility(false); }
 	}
 
 	if (FlightT >= F.Travel)

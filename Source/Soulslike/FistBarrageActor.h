@@ -71,6 +71,8 @@ private:
 		UMaterialInstanceDynamic* AuraMat = nullptr;
 		UMaterialInstanceDynamic* TrailMat = nullptr;
 		UMaterialInstanceDynamic* PortalMat = nullptr;
+		UStaticMeshComponent* Portal2 = nullptr;   // finisher only: second, denser crack layer
+		UMaterialInstanceDynamic* Portal2Mat = nullptr;
 		FVector Start = FVector::ZeroVector;
 		FVector End = FVector::ZeroVector;
 		float Birth = 0.f;
