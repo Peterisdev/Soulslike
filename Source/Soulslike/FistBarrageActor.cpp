@@ -398,7 +398,7 @@ void AFistBarrageActor::StartBarrage()
 	// ---- Launch net: a regular lattice (equal spacing both ways) in a plane just behind the caster's T-pose.
 	// Cells that would touch the body or the outstretched arms are skipped, so the net flows around them.
 	constexpr float Cell = 96.f;          // spacing between neighbouring fist origins
-	constexpr float PlaneDepth = -45.f;   // behind the arms
+	constexpr float PlaneDepth = 150.f;   // well ahead of the caster, so the portals sit far from the camera
 	constexpr float ArmZ = 40.f;          // arm height relative to the capsule centre
 	constexpr float ArmHalfZ = 22.f, ArmReach = 90.f;
 	constexpr float BodyHalfW = 32.f, BodyTop = 85.f, BodyBottom = -90.f;
@@ -456,7 +456,7 @@ void AFistBarrageActor::StartBarrage()
 		P.Scale = 2.5f;
 		P.Speed = 0.85f;
 		P.Hover = FinisherHover;
-		P.Start = Origin + Right * (Side * 195.f) - Aim * 40.f + FVector(0.f, 0.f, 105.f);
+		P.Start = Origin + Right * (Side * 215.f) + Aim * 130.f + FVector(0.f, 0.f, 105.f);
 		FVector Pt = FinisherPoint - Right * (Side * 85.f);
 		P.GroundZ = GroundAt(Pt);
 		Pt.Z = P.GroundZ + 80.f;
