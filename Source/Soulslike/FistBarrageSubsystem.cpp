@@ -14,7 +14,7 @@
 
 static TAutoConsoleVariable<int32> CVarJCEnabled(
 	TEXT("fb.Enabled"), 1,
-	TEXT("1 = Fist Barrage ability available (V / gamepad Y), 0 = fully disabled (original behaviour)."),
+	TEXT("1 = Fist Barrage ability available (V / gamepad LB + X), 0 = fully disabled (original behaviour)."),
 	ECVF_Default);
 
 static FAutoConsoleCommandWithWorld CmdFistBarrage(
@@ -56,9 +56,18 @@ void UFistBarrageSubsystem::Tick(float DeltaTime)
 		BoundInput->Priority = 10;
 		BoundInput->bBlockInput = false;
 		BoundInput->BindKey(EKeys::V, IE_Pressed, this, &UFistBarrageSubsystem::Trigger);
-		BoundInput->BindKey(EKeys::Gamepad_FaceButton_Top, IE_Pressed, this, &UFistBarrageSubsystem::Trigger);
+		BoundInput->BindKey(EKeys::Gamepad_FaceButton_Left, IE_Pressed, this, &UFistBarrageSubsystem::TriggerFromPad);
 		PC->PushInputComponent(BoundInput);
 		BoundController = PC;
+	}
+}
+
+void UFistBarrageSubsystem::TriggerFromPad()
+{
+	const APlayerController* PC = GetWorld()->GetFirstPlayerController();
+	if (PC && PC->IsInputKeyDown(EKeys::Gamepad_LeftShoulder))
+	{
+		Trigger();
 	}
 }
 

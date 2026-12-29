@@ -352,6 +352,52 @@ void UBlackFlashSubsystem::ResolvePendingPunches()
 	}
 }
 
+void UBlackFlashSubsystem::ComboHit(AActor* Target, float Damage, float KnockSpeed)
+{
+	APlayerController* PC = GetWorld()->GetFirstPlayerController();
+	APawn* Player = PC ? PC->GetPawn() : nullptr;
+	if (!Target || !Player || Target == Player)
+	{
+		return;
+	}
+	const double Now = GetWorld()->GetRealTimeSeconds();
+	LastAttackTime = Now; // counts as an attack for the skill-energy gain in HandleAnyDamage
+
+	if (!Bound.Contains(Target))
+	{
+		Target->OnTakeAnyDamage.AddUniqueDynamic(this, &UBlackFlashSubsystem::HandleAnyDamage);
+		Bound.Add(Target);
+	}
+
+	// Black Flash roll, exactly as for a punch that touches the target.
+	const bool bInReach = FVector::Dist(Target->GetActorLocation(), Player->GetActorLocation()) <= 450.f;
+	if (bInReach && CVarBFEnabled.GetValueOnGameThread() != 0 && Now - LastFlashTime >= 0.7)
+	{
+		const float Base = CVarBFChance.GetValueOnGameThread();
+		const bool bInZone = (Now - LastFlashTime) < 4.0;
+		const float Chance = bInZone ? FMath::Min(0.4f, Base * 2.5f) : Base;
+		if (FMath::FRand() <= Chance)
+		{
+			LastFlashTime = Now;
+			Proc(Target, Damage, PC, Player);
+		}
+	}
+
+	if (CVarPunchDamage.GetValueOnGameThread() == 0)
+	{
+		return;
+	}
+	UGameplayStatics::ApplyDamage(Target, Damage * FMath::FRandRange(0.9f, 1.1f), PC, Player, UDamageType::StaticClass());
+	if (ACharacter* Ch = Cast<ACharacter>(Target))
+	{
+		if (KnockSpeed > 0.f)
+		{
+			const FVector Dir = (Ch->GetActorLocation() - Player->GetActorLocation()).GetSafeNormal2D();
+			Ch->LaunchCharacter(Dir * KnockSpeed, true, false); // along the ground only: no hop
+		}
+	}
+}
+
 void UBlackFlashSubsystem::HandleAnyDamage(AActor* DamagedActor, float Damage, const UDamageType* DamageType,
 	AController* InstigatedBy, AActor* DamageCauser)
 {

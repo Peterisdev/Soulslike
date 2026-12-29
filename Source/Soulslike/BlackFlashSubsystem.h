@@ -32,6 +32,12 @@ public:
 	/** Plays the effect in front of the player. */
 	void Preview();
 
+	/**
+	 * One landed hit of a combo attack (hand or foot). Goes through the same Black Flash roll, damage and
+	 * skill-energy rules as a regular punch. KnockSpeed pushes the target away along the ground (no hop).
+	 */
+	void ComboHit(AActor* Target, float Damage, float KnockSpeed);
+
 private:
 	struct FPendingPunch
 	{

@@ -2,6 +2,8 @@
 
 #include "CoreMinimal.h"
 #include "UObject/UnrealType.h"
+#include "GameFramework/Actor.h"
+#include "GameFramework/Pawn.h"
 
 namespace SoulslikeUtil
 {
@@ -41,6 +43,21 @@ namespace SoulslikeUtil
 		if (Prop->IsFloatingPoint()) { Prop->SetFloatingPointPropertyValue(Ptr, Value); }
 		else { Prop->SetIntPropertyValue(Ptr, static_cast<int64>(FMath::RoundToInt(Value))); }
 		return true;
+	}
+
+	/** True for things the player is meant to hit: enemy pawns and the combat dummies / breakable boxes. */
+	inline bool IsHittable(const AActor* Actor)
+	{
+		if (!Actor || !Actor->CanBeDamaged())
+		{
+			return false;
+		}
+		if (const APawn* Pawn = Cast<APawn>(Actor))
+		{
+			return !Pawn->IsPlayerControlled();
+		}
+		const FString ClassName = Actor->GetClass()->GetName();
+		return ClassName.StartsWith(TEXT("BP_Combat_Dummy")) || ClassName.StartsWith(TEXT("BP_Combat_DamageableBox"));
 	}
 
 	/** Damage one regular punch of the player deals (the Blueprint's "Melee Damage"). */

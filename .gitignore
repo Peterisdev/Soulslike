@@ -44,3 +44,6 @@ Content/KimodoTest/
 
 # Packaged builds
 Builds/
+
+# Mixamo animations: free to use in a game, but not to redistribute as files, so kept out of the public repo
+Content/Mixamo/
